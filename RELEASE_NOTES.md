@@ -1,3 +1,8 @@
+**0.1.5**
+- Opengeslagen booklets worden voor Discogs gesplitst in twee losse pagina's, op de vouw. Elke pagina krijgt een eigen witte rand van 3 px en voldoet aan de Discogs-regels (langste zijde 1600 px, kleiner dan 4 MB). Dat leest beter op een scherm. Dit staat standaard aan (Instellingen → Spreads op Discogs als losse pagina's).
+- Ook alle andere Discogs-afbeeldingen hebben nu een witte rand van precies 3 px (voorheen werd de rand mee verkleind).
+- In de Discogs-weergave zie je beide pagina's naast elkaar.
+
 **0.1.4**
 - Verwijderde of ontbrekende onderdelen staan onder *+ Onderdeel toevoegen → Ontbreekt of verwijderd*: ontbrekende bookletspreads tussen de bestaande, de voor- en achterkant en de inlay. Kies er een en hij komt op de juiste plek in de lijst terug, klaar om te scannen. Dit werkt ook na het sluiten van de app.
 

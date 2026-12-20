@@ -61,7 +61,7 @@ class Settings:
     discogs_quality: int = 88
     discogs_max_bytes: int = 4_000_000
     discogs_min_width: int = 150
-    discogs_split_spreads: bool = False
+    discogs_split: bool = True  # spreads als losse pagina's, elk met eigen witte rand
     ocr_threshold: float = 0.85
     auto_advance: bool = True
     auto_export: bool = True

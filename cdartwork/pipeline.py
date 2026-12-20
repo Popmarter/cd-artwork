@@ -78,18 +78,19 @@ def rebuild_discogs(prj: Project, s: Settings) -> list[dict]:
     n = 1
     for p in discogs_order(prj):
         arch = prj.archive(p)
-        if p.kind == "booklet_spread" and s.discogs_split_spreads and p.pages:
+        kw = dict(long_side=s.discogs_long_side, quality=s.discogs_quality, max_bytes=s.discogs_max_bytes,
+                  trim=s.border_px, border=s.border_px)
+        if p.kind == "booklet_spread" and s.discogs_split and p.pages:
             st = prj.state(p)
-            w, h = st.size_px
+            w, h = (v - 2 * s.border_px for v in st.size_px)
+            x = imaging.fold_x(arch, s.border_px)
             a, b = p.pages.split("-")
-            for label, box in ((f"Booklet p{a}", (0, 0, w // 2, h)), (f"Booklet p{b}", (w // 2, 0, w, h))):
-                info = imaging.discogs_jpeg(arch, folder / imaging.discogs_name(n, label), long_side=s.discogs_long_side,
-                                            quality=s.discogs_quality, max_bytes=s.discogs_max_bytes, box=box)
+            for label, box in ((f"Booklet p{a}", (0, 0, x, h)), (f"Booklet p{b}", (x, 0, w, h))):
+                info = imaging.discogs_jpeg(arch, folder / imaging.discogs_name(n, label), box=box, **kw)
                 made.append({**info, "part": p.id})
                 n += 1
         else:
-            info = imaging.discogs_jpeg(arch, folder / imaging.discogs_name(n, p.label), long_side=s.discogs_long_side,
-                                        quality=s.discogs_quality, max_bytes=s.discogs_max_bytes)
+            info = imaging.discogs_jpeg(arch, folder / imaging.discogs_name(n, p.label), **kw)
             made.append({**info, "part": p.id})
             n += 1
     return made

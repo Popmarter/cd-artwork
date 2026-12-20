@@ -237,3 +237,25 @@ def test_missing_parts_after_delete():
     for p in gone:
         parts.insert(position_for(p, parts), p)
     assert [p.label for p in parts] == labels
+
+
+def test_discogs_split_spread_with_border(tmp_path):
+    from PIL import Image
+    from cdartwork import imaging
+    w, h = 2400, 1200  # spread met vouw iets rechts van het midden, al met 3 px archiefrand
+    a = np.full((h, w, 3), 235, np.uint8)
+    a[:, 1230:1233] = 150  # vouw
+    a[100:200, 200:1000] = 30  # tekst op linkerpagina
+    a[:3], a[-3:], a[:, :3], a[:, -3:] = 255, 255, 255, 255
+    arch = tmp_path / "s.tif"
+    Image.fromarray(a).save(arch)
+    x = imaging.fold_x(arch, 3)
+    assert abs(x - (1230 - 3)) <= 3
+    for box in ((0, 0, x, h - 6), (x, 0, w - 6, h - 6)):
+        out = tmp_path / f"{box[0]}.jpg"
+        info = imaging.discogs_jpeg(arch, out, long_side=800, trim=3, border=3, box=box)
+        j = np.asarray(Image.open(out).convert("L")).astype(int)
+        assert max(info["size"]) == 800 and info["bytes"] < 4_000_000
+        rand = np.concatenate([j[:3].ravel(), j[-3:].ravel(), j[:, :3].ravel(), j[:, -3:].ravel()])
+        assert rand.mean() > 250 and rand.min() > 230  # wit, op wat JPEG-ruis bij de overgang na
+        assert j[3:-3, 3:-3].mean() < 240  # binnen de rand staat het papier, geen extra wit

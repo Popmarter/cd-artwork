@@ -123,7 +123,7 @@ class SettingsDialog(QDialog):
         self.quality = QSpinBox(minimum=50, maximum=100, value=s.discogs_quality)
         self.maxmb = QDoubleSpinBox(minimum=0.5, maximum=20, singleStep=0.5, value=s.discogs_max_bytes / 1_000_000, suffix=" MB")
         self.split = QCheckBox("Spreads op Discogs als losse pagina's")
-        self.split.setChecked(s.discogs_split_spreads)
+        self.split.setChecked(s.discogs_split)
         self.thr = QSpinBox(minimum=50, maximum=99, value=round(s.ocr_threshold * 100), suffix=" %")
         self.adv = QCheckBox("Na goedkeuren automatisch door naar de volgende scan")
         self.adv.setChecked(s.auto_advance)
@@ -187,7 +187,7 @@ class SettingsDialog(QDialog):
         s.discogs_long_side = self.long.value()
         s.discogs_quality = self.quality.value()
         s.discogs_max_bytes = int(self.maxmb.value() * 1_000_000)
-        s.discogs_split_spreads = self.split.isChecked()
+        s.discogs_split = self.split.isChecked()
         s.ocr_threshold = self.thr.value() / 100
         s.auto_advance = self.adv.isChecked()
         s.auto_export = self.exp.isChecked()

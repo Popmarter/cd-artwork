@@ -1,4 +1,4 @@
 """CD Artwork: archiefwaardig scannen en lezen van cd-artwork."""
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 APP_NAME = "CD Artwork"

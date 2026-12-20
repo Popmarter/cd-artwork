@@ -430,17 +430,47 @@ def _to_srgb(im: Image.Image) -> Image.Image:
     return im
 
 
+def fold_x(archive: Path, trim: int = 0) -> int:
+    """Kolom van de vouw in een opengeslagen booklet (binnen het archiefbeeld zonder rand).
+    Zoekt het donkerste smalle lijntje rond het midden; geen duidelijke vouw: precies het midden."""
+    with Image.open(archive) as src:
+        g = np.asarray(src.convert("L"), dtype=np.float32)
+    if trim:
+        g = g[trim:-trim, trim:-trim]
+    h, w = g.shape
+    mid = w // 2
+    span = max(3, int(w * 0.03))
+    rows = g[int(h * 0.05):int(h * 0.95)]
+    col = np.median(rows, axis=0)
+    k = max(5, w // 200) | 1
+    local = cv2.blur(col.reshape(1, -1), (k * 4 + 1, 1)).ravel() - col  # hoeveel donkerder dan de omgeving
+    seg = local[mid - span:mid + span]
+    i = int(np.argmax(seg))
+    if seg[i] > 4.0:
+        return mid - span + i
+    return mid
+
+
 def discogs_jpeg(archive: Path, out: Path, *, long_side: int = 1600, quality: int = 88,
-                 max_bytes: int = 4_000_000, box: tuple[int, int, int, int] | None = None) -> dict:
+                 max_bytes: int = 4_000_000, box: tuple[int, int, int, int] | None = None,
+                 trim: int = 0, border: int = 0) -> dict:
+    """trim: rand van het archiefbeeld die eerst weg gaat; box: uitsnede daarbinnen;
+    border: witte rand in px die na het verkleinen om de JPEG komt (blijft dus precies zo breed)."""
     with Image.open(archive) as src:
         src.load()
         im = _to_srgb(src.copy())
+        if trim:
+            im = im.crop((trim, trim, im.width - trim, im.height - trim))
         if box:
             im = im.crop(box)
         w, h = im.size
-        f = min(1.0, long_side / max(w, h))
+        f = min(1.0, (long_side - 2 * border) / max(w, h))
         if f < 1:
             im = im.resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS)
+        if border:
+            framed = Image.new("RGB", (im.width + 2 * border, im.height + 2 * border), (255, 255, 255))
+            framed.paste(im, (border, border))
+            im = framed
     q = quality
     while True:
         buf = io.BytesIO()

@@ -273,9 +273,11 @@ class ScanTab(QWidget):
             self.view_info.setText("Origineel · onbewerkt")
         elif self.view_mode == 2:
             infos = self.main.discogs_map.get(p.id, [])
-            path = prj.folder / "Discogs" / infos[0]["file"] if infos else None
-            img = load_image(path) if path else None
-            self.view_info.setText(f"Discogs · {infos[0]['file']}" if infos else "Discogs-versie wordt gemaakt…")
+            imgs = [load_image(prj.folder / "Discogs" / i["file"]) for i in infos]
+            imgs = [i for i in imgs if i is not None]
+            img = imgs[0] if len(imgs) == 1 else (_side_by_side(imgs) if imgs else None)
+            names = " + ".join(i["file"] for i in infos)
+            self.view_info.setText(f"Discogs · {names}" if infos else "Discogs-versie wordt gemaakt…")
         else:
             img = load_image(prj.archive(p))
             self.view_info.setText(f"Archief · {st.dpi:.0f} dpi")
@@ -505,3 +507,20 @@ class ScanTab(QWidget):
             if box.clickedButton() is not yes:
                 return
         self.main.delete_part(p)
+
+
+def _side_by_side(imgs):
+    """Losse Discogs-pagina's naast elkaar tonen, met een donkere tussenruimte zodat je de witte randen ziet."""
+    from PySide6.QtGui import QColor, QImage, QPainter
+    gap = 24
+    h = max(i.height() for i in imgs)
+    w = sum(i.width() for i in imgs) + gap * (len(imgs) - 1)
+    out = QImage(w, h, QImage.Format_RGB32)
+    out.fill(QColor("#0d0f12"))
+    p = QPainter(out)
+    x = 0
+    for i in imgs:
+        p.drawImage(x, (h - i.height()) // 2, i)
+        x += i.width() + gap
+    p.end()
+    return out
