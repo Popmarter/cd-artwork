@@ -55,6 +55,14 @@ def test_full_flow(tmp_path, monkeypatch):
     assert len(list((prj.folder / "Discogs").glob("*.jpg"))) == 2
     w.scan_tab.list.setCurrentRow(0)
     w.scan_tab.grab().save(str(tmp_path / "scan.png"))
+    # akkoord na controle: een onderdeel met waarschuwing wordt groen
+    st0 = prj.state(prj.parts[0])
+    st0.status, st0.warnings = "check", ["testwaarschuwing"]
+    w.scan_tab.refresh(prj.parts[0].id)
+    assert not w.scan_tab.accept_btn.isHidden()
+    w.scan_tab.accept_btn.click()
+    assert st0.status == "ok" and st0.checked and w.scan_tab.accept_btn.isHidden()
+    assert "(akkoord)" in w.scan_tab.checks.text()
     # deel 2: goedkeuren, automatisch door, automatisch exporteren
     w.set_tab(2)
     app.processEvents()

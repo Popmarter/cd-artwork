@@ -64,6 +64,7 @@ class PartState:
     size_mm: list[float] = field(default_factory=list)
     dpi: float = 600.0
     warnings: list[str] = field(default_factory=list)
+    checked: bool = False  # waarschuwingen gezien en akkoord bevonden
     override: dict | None = None
     ocr_status: str = "none"  # none, read, review, approved
     approved_at: str = ""

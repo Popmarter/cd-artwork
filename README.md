@@ -58,6 +58,7 @@ Artiest - Titel (Jaar) [Catnr]\
 |---|---|
 | F5 | Scannen |
 | R | Opnieuw scannen |
+| A | Akkoord met een gecontroleerde scan (geel wordt groen) |
 | ← → | Vorig / volgend onderdeel |
 | 1 2 3 | Origineel, verwerkt, Discogs |
 | Delete / Ctrl+Z | Onderdeel verwijderen / terugzetten |

@@ -1,3 +1,6 @@
+**0.1.3**
+- Nieuwe knop **Akkoord** (sneltoets A) bij een scan met een gele waarschuwing: heb je de scan bekeken en is hij goed, dan wordt het onderdeel groen. De waarschuwingen blijven zichtbaar met "(akkoord)" en staan in het logboek. Wordt de scan later opnieuw verwerkt, dan vervalt het akkoord.
+
 **0.1.2**
 - Licht papier op een witte scannerklep (zonder zwart karton) wordt nu goed bijgesneden: de app zoekt dan de dunne schaduwranden van het papier in plaats van kleurverschil. De scan krijgt de melding "kader gevonden aan de papierranden" zodat je even controleert.
 - Opengeslagen booklets die in de lengte op de glasplaat liggen, worden automatisch een kwartslag gedraaid; de richting kiest de app aan de hand van de leesbare tekst. In *Kader aanpassen* kun je het draaien zelf instellen.

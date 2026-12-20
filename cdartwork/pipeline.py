@@ -37,6 +37,7 @@ def process_part(prj: Project, part: Part, s: Settings) -> None:
     st.size_mm = list(res.size_mm)
     st.dpi = res.dpi
     st.warnings = res.warnings
+    st.checked = False
     st.status = "check" if res.warnings else "ok"
     st.error = ""
     turned = {1: ", kwartslag linksom", 2: ", halve slag", 3: ", kwartslag rechtsom"}.get(res.quarter, "")

@@ -113,6 +113,10 @@ class ScanTab(QWidget):
         self.checks.setTextFormat(Qt.RichText)
         il.addWidget(self.checks)
         il.addStretch(1)
+        self.accept_btn = QPushButton("Akkoord   A", objectName="approved")
+        self.accept_btn.setToolTip("Je hebt de scan bekeken en hij is goed: de waarschuwingen vervallen en het onderdeel wordt groen")
+        self.accept_btn.clicked.connect(self.accept_check)
+        il.addWidget(self.accept_btn)
         self.crop_btn = QPushButton("Kader aanpassen…")
         self.crop_btn.clicked.connect(self.adjust_crop)
         il.addWidget(self.crop_btn)
@@ -145,6 +149,7 @@ class ScanTab(QWidget):
         sc("1", lambda: self.set_view(0))
         sc("2", lambda: self.set_view(1))
         sc("3", lambda: self.set_view(2))
+        sc("A", self.accept_check)
         sc("Delete", lambda: self.ask_delete(self.current_id()))
         sc("Ctrl+Z", self.main.undo_delete)
 
@@ -215,6 +220,7 @@ class ScanTab(QWidget):
         self.scan_btn.setEnabled(self.proc is None)
         self.rescan_btn.setEnabled(self.proc is None and st.status in ("ok", "check", "error"))
         self.crop_btn.setEnabled(st.status in ("ok", "check") and prj.original(p).exists())
+        self.accept_btn.setVisible(st.status == "check")
         self.import_btn.setEnabled(self.proc is None and not busy)
 
         def add(k, v):
@@ -240,7 +246,10 @@ class ScanTab(QWidget):
         warn = '<span style="color:#f0a400">!</span>'
         lines = []
         if st.status in ("ok", "check"):
-            lines += [f"{warn} {w}" for w in st.warnings]
+            if st.checked:
+                lines += [f'{ok} <span style="color:#9097a3">{w} (akkoord)</span>' for w in st.warnings]
+            else:
+                lines += [f"{warn} {w}" for w in st.warnings]
             lines += [f"{ok} Rechtgezet en bijgesneden, {s.border_px} px rand"]
             if self.main.discogs_map.get(p.id):
                 lines.append(f"{ok} Discogs-JPEG gemaakt")
@@ -406,6 +415,21 @@ class ScanTab(QWidget):
             self.prj.save()
             self.main.toast(f"Scan mislukt: {msg}")
         self.refresh(part.id)
+        self.main.update_status()
+
+    # ------------------------------------------------------------ akkoord
+    def accept_check(self):
+        p = self.current_part()
+        if not p:
+            return
+        st = self.prj.state(p)
+        if st.status != "check":
+            return
+        st.status = "ok"
+        st.checked = True
+        self.prj.add_log(f"Akkoord na controle: {p.label} ({'; '.join(st.warnings)})")
+        self.prj.save()
+        self.refresh(p.id)
         self.main.update_status()
 
     # ------------------------------------------------------------ kader
