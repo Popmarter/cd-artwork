@@ -154,3 +154,17 @@ def test_export(tmp_path):
     assert not raw.startswith(b"\xef\xbb\xbf") and b"\r\n" in raw
     export_txt(prj)
     assert any((prj.folder / "Tekst" / "_vervangen").iterdir())
+
+
+def test_archive_root_default_and_migration(tmp_path, monkeypatch):
+    import json as _json
+    from cdartwork import config
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    assert "Documents" not in config.default_archive_root()
+    (tmp_path / "appdata" / "CD Artwork").mkdir(parents=True)
+    monkeypatch.setattr(config, "OLD_DEFAULT_ROOT", str(tmp_path / "Documents" / "CD Artwork"))
+    config.Settings.path().write_text(_json.dumps({"archive_root": config.OLD_DEFAULT_ROOT}), encoding="utf-8")
+    assert config.Settings.load().archive_root == config.default_archive_root()
+    assert config.can_write(tmp_path / "nieuw")
+    (tmp_path / "bestand.txt").write_text("x")
+    assert not config.can_write(tmp_path / "bestand.txt" / "sub")  # een bestand kan geen map bevatten

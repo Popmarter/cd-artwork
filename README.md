@@ -36,6 +36,10 @@ dan wit karton. De app herkent de achtergrondkleur zelf.
 
 ## Mappen per release
 
+Standaard staat het archief in `C:\Users\<naam>\CD Artwork` (instelbaar). Kies geen map in Documenten, Afbeeldingen of
+op het Bureaublad als *Beveiligde mappen* in Windows-beveiliging aanstaat: Windows blokkeert dan CD Artwork en NAPS2.
+
+
 ```
 Artiest - Titel (Jaar) [Catnr]\
 ├─ 01 Origineel\   ruwe NAPS2-scans, alleen-lezen, nooit overschreven

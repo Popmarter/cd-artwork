@@ -16,8 +16,25 @@ def app_data_dir() -> Path:
     return d
 
 
+OLD_DEFAULT_ROOT = str(Path.home() / "Documents" / "CD Artwork")
+
+
 def default_archive_root() -> str:
-    return str(Path.home() / "Documents" / "CD Artwork")
+    # Niet in Documenten: daar blokkeert Windows-beveiliging (Beveiligde mappen) onbekende apps zoals NAPS2 en CD Artwork
+    return str(Path.home() / "CD Artwork")
+
+
+def can_write(folder: str | Path) -> bool:
+    """Probeert de map te maken en er een bestand in te schrijven."""
+    try:
+        d = Path(folder)
+        d.mkdir(parents=True, exist_ok=True)
+        probe = d / ".cdartwork-schrijftest"
+        probe.write_bytes(b"ok")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
 
 
 def find_naps2_console() -> str:
@@ -71,6 +88,8 @@ class Settings:
                 if k == "background":
                     v = tuple(v)
                 setattr(s, k, v)
+        if s.archive_root == OLD_DEFAULT_ROOT and not Path(OLD_DEFAULT_ROOT).exists():
+            s.archive_root = default_archive_root()
         return s
 
     def save(self) -> None:

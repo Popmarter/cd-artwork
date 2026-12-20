@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QHBoxLayout, Q
                                QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from cdartwork import __version__, ocr, pipeline
-from cdartwork.config import Settings
+from cdartwork.config import Settings, can_write
 from cdartwork.export import all_approved, export_txt
 from cdartwork.project import DISCOGS, Project
 from cdartwork.ui.dialogs import NewReleaseDialog, SettingsDialog
@@ -177,7 +177,36 @@ class MainWindow(QMainWindow):
         self.update_status()
 
     # ------------------------------------------------------------ releases
+    def ensure_archive_root(self) -> bool:
+        """Controleert of de archiefmap schrijfbaar is; zo niet, legt uit waarom en laat een andere map kiezen."""
+        while not can_write(self.s.archive_root):
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("Archiefmap niet bruikbaar")
+            box.setText(f"CD Artwork kan niet schrijven in:\n{self.s.archive_root}")
+            box.setInformativeText(
+                "Meestal komt dit door Windows-beveiliging: bij 'Beveiligde mappen' (ransomwarebeveiliging) mogen "
+                "onbekende apps niet schrijven in Documenten, Afbeeldingen of het Bureaublad. Dat geldt ook voor NAPS2.\n\n"
+                "Kies een map daarbuiten, bijvoorbeeld C:\\Users\\<naam>\\CD Artwork of een map op een andere schijf. "
+                "Of sta CD Artwork en NAPS2 toe via Windows-beveiliging → Virus- en bedreigingsbeveiliging → "
+                "Ransomwarebeveiliging → Een app toestaan via Beveiligde mappen.")
+            pick = box.addButton("Andere map kiezen…", QMessageBox.AcceptRole)
+            retry = box.addButton("Opnieuw proberen", QMessageBox.ActionRole)
+            box.addButton("Annuleren", QMessageBox.RejectRole)
+            box.setDefaultButton(pick)
+            box.exec()
+            if box.clickedButton() is pick:
+                d = QFileDialog.getExistingDirectory(self, "Archiefmap kiezen", str(Path.home()))
+                if d:
+                    self.s.archive_root = d
+                    self.s.save()
+            elif box.clickedButton() is not retry:
+                return False
+        return True
+
     def new_release(self):
+        if not self.ensure_archive_root():
+            return
         dlg = NewReleaseDialog(self.s, self)
         if not dlg.exec():
             return

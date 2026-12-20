@@ -1,4 +1,4 @@
-Eerste versie van CD Artwork.
+**0.1.1:** de standaard archiefmap is nu `C:\Users\<naam>\CD Artwork` in plaats van Documenten. Staat in Windows-beveiliging *Beveiligde mappen* aan, dan blokkeert Windows schrijven in Documenten door onbekende apps (ook NAPS2). Kan CD Artwork niet in de archiefmap schrijven, dan legt de app nu uit waarom en kun je meteen een andere map kiezen.
 
 **Installeren:** download `CD-Artwork-…-setup.exe` en voer het uit. Windows SmartScreen kan waarschuwen omdat de installer niet digitaal ondertekend is: kies *Meer informatie* → *Toch uitvoeren*. Geen installatie gewenst? Pak `…-portable.zip` uit en start `CD Artwork.exe`.
 
