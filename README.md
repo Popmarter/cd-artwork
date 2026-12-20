@@ -1,0 +1,77 @@
+# CD Artwork
+
+Windows-app om het artwork van cd's archiefwaardig te scannen en de tekst erop te lezen.
+
+**Deel 1, scannen.** Elke scan gaat via [NAPS2](https://www.naps2.com/) met één vast profiel. CD Artwork zet de scan daarna
+automatisch recht, snijdt hem bij, maakt alles buiten het artwork wit en zet er een witte rand van 3 px omheen. Van elke
+scan komt ook een Discogs-klare JPEG in de map `Discogs`.
+
+**Deel 2, tekst lezen.** PaddleOCR (PP-OCRv6, volledig offline) leest alle tekst. Woorden waarover de herkenning twijfelt,
+worden oranje gemarkeerd; je herstelt ze met Tab en een suggestie, en keurt elke scan goed met Ctrl+Enter. De app gaat
+zelf door naar de volgende scan en exporteert na de laatste goedkeuring alles naar één txt-bestand.
+
+## Installeren
+
+Download de nieuwste `CD-Artwork-…-setup.exe` bij [Releases](../../releases). Installeer daarnaast NAPS2.
+
+## Het NAPS2-profiel `CDArtwork-Archief-600`
+
+Maak dit profiel één keer aan in NAPS2 (de app helpt je bij de eerste scan):
+
+| Instelling | Waarde |
+|---|---|
+| Papierbron | Glasplaat (flatbed) |
+| Paginaformaat | Aangepast 260 × 160 mm, uitlijning linksboven |
+| Resolutie | 600 dpi |
+| Bitdiepte | 24-bit kleur |
+| Helderheid / contrast | 0 / 0 |
+| Beeldkwaliteit | Maximale kwaliteit (verliesvrij) |
+| Auto-rechtzetten | Uit (CD Artwork doet dit zelf) |
+| Lege pagina's uitsluiten | Uit |
+
+De app geeft zelf `--tiffcomp lzw` mee, dus de originelen zijn verliesvrije TIFF's met LZW-compressie.
+
+**Tip:** leg een vel mat zwart karton op het artwork voordat je de klep sluit. Heeft het artwork zwarte randen, gebruik
+dan wit karton. De app herkent de achtergrondkleur zelf.
+
+## Mappen per release
+
+```
+Artiest - Titel (Jaar) [Catnr]\
+├─ 01 Origineel\   ruwe NAPS2-scans, alleen-lezen, nooit overschreven
+├─ 02 Archief\     rechtgezet, bijgesneden, 3 px wit, TIFF LZW, 600 dpi, XMP-metadata
+├─ Discogs\        JPEG sRGB, langste zijde 1600 px, < 4 MB, genummerd in uploadvolgorde
+├─ Tekst\          <Titel>.txt (UTF-8) en ocr\*.json
+├─ _verwijderd\    verwijderde onderdelen (terug te zetten met Ctrl+Z)
+└─ project.json    manifest met checksums, hoeken, kaders en status
+```
+
+## Sneltoetsen
+
+| Toets | Actie |
+|---|---|
+| F5 | Scannen |
+| R | Opnieuw scannen |
+| ← → | Vorig / volgend onderdeel |
+| 1 2 3 | Origineel, verwerkt, Discogs |
+| Delete / Ctrl+Z | Onderdeel verwijderen / terugzetten |
+| Tab | Volgende twijfel |
+| Ctrl+Enter | Goedkeuren |
+| Ctrl+E | Exporteren |
+
+## Zelf bouwen
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt pyinstaller pytest
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\python tools\make_icon.py
+.venv\Scripts\python tools\write_version.py
+.venv\Scripts\python -m PyInstaller --noconfirm cdartwork.spec
+```
+
+De installer wordt gebouwd door GitHub Actions (`.github/workflows/build.yml`) bij elke tag `v*`.
+
+## Techniek
+
+Python, PySide6 (Qt), OpenCV, Pillow, RapidOCR met de PaddleOCR-modellen op ONNX Runtime, ZXing-cpp voor de barcode.

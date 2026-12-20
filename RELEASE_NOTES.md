@@ -1,0 +1,10 @@
+Eerste versie van CD Artwork.
+
+**Installeren:** download `CD-Artwork-…-setup.exe` en voer het uit. Windows SmartScreen kan waarschuwen omdat de installer niet digitaal ondertekend is: kies *Meer informatie* → *Toch uitvoeren*. Geen installatie gewenst? Pak `…-portable.zip` uit en start `CD Artwork.exe`.
+
+**Nodig:** Windows 10/11 (64-bit) en [NAPS2](https://www.naps2.com/) voor het scannen.
+
+- Scannen via NAPS2 met het profiel `CDArtwork-Archief-600` (600 dpi, 24-bit, verliesvrije TIFF)
+- Automatisch rechtzetten, bijsnijden, wit buiten het artwork en een witte rand van 3 px
+- Discogs-map met genummerde JPEG's (sRGB, langste zijde 1600 px, maximaal 4 MB)
+- Tekst lezen met PaddleOCR (PP-OCRv6, offline), twijfelwoorden herstellen, goedkeuren en exporteren naar txt

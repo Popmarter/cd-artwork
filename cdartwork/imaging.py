@@ -1,0 +1,289 @@
+"""Nabewerking: rechtzetten, bijsnijden, wit buiten het artwork, rand, archief-TIFF en Discogs-JPEG."""
+from __future__ import annotations
+
+import io
+import math
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageCms
+from PIL.TiffImagePlugin import ImageFileDirectory_v2
+
+Image.MAX_IMAGE_PIXELS = 400_000_000  # 600 dpi A4 is ruim 35 MP; dit is alleen een veiligheidsgrens
+
+DETECT_MAX = 2400  # px, lange zijde voor detectie
+
+
+@dataclass
+class Detection:
+    angle: float  # graden; rotatie die het artwork recht zet (cv2-conventie, tegen de klok in positief)
+    center: tuple[float, float]  # volle resolutie
+    size: tuple[float, float]  # breedte, hoogte in volle resolutie, na rechtzetten
+    objects: int
+    coverage: float  # deel van de scan dat artwork is
+    background: tuple[int, int, int]
+    threshold: float = 30.0
+
+
+@dataclass
+class Result:
+    angle: float
+    size_px: tuple[int, int]
+    size_mm: tuple[float, float]
+    dpi: float
+    warnings: list[str] = field(default_factory=list)
+
+
+class NoArtwork(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- laden
+
+def load(path: Path) -> tuple[np.ndarray, float, bytes | None]:
+    with Image.open(path) as im:
+        dpi = float(im.info.get("dpi", (600, 600))[0] or 600)
+        icc = im.info.get("icc_profile")
+        if im.mode != "RGB":
+            im = im.convert("RGB")
+        arr = np.asarray(im).copy()
+    return arr, dpi, icc
+
+
+# ---------------------------------------------------------------- detectie
+
+def _background(img: np.ndarray) -> tuple[np.ndarray, float]:
+    """Kleur van de achtergrond (karton of klep) en een drempel die ruis van de achtergrond overbrugt.
+    Robuust tegen artwork dat de rand van de glasplaat raakt: mediaan en MAD in plaats van gemiddelde en maximum."""
+    b = max(3, min(img.shape[:2]) // 100)
+    strips = np.concatenate([img[:b].reshape(-1, 3), img[-b:].reshape(-1, 3),
+                             img[:, :b].reshape(-1, 3), img[:, -b:].reshape(-1, 3)]).astype(np.float32)
+    bg = np.median(strips, axis=0)
+    d = np.linalg.norm(strips - bg, axis=1)
+    med = float(np.median(d))
+    mad = float(np.median(np.abs(d - med))) * 1.4826
+    thr = float(np.clip(med + 6 * mad + 15, 20, 80))
+    return bg, thr
+
+
+def _object_mask(img: np.ndarray, bg: np.ndarray, close_px: int, thr: float) -> np.ndarray:
+    """Alles wat duidelijk afwijkt van de achtergrondkleur. De drempel komt van de achtergrond zelf,
+    zodat donkere delen van het artwork nooit als achtergrond tellen."""
+    blur = cv2.medianBlur(img, 3).astype(np.float32)  # ruis weg zonder randen te verbreden
+    dist = np.linalg.norm(blur - bg.astype(np.float32), axis=2)
+    mask = (dist > thr).astype(np.uint8) * 255
+    # rond element: sluit gaatjes zonder afgeronde hoeken van het artwork op te vullen
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (close_px, close_px))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)))
+    # gaten vullen: alles binnen een buitencontour hoort bij het object
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    filled = np.zeros_like(mask)
+    cv2.drawContours(filled, cnts, -1, 255, thickness=cv2.FILLED)
+    return filled
+
+
+def detect(img: np.ndarray) -> Detection:
+    h, w = img.shape[:2]
+    scale = min(1.0, DETECT_MAX / max(h, w))
+    small = cv2.resize(img, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else img
+    bg, thr = _background(small)
+    mask = _object_mask(small, bg, close_px=max(9, round(min(small.shape[:2]) / 60)), thr=thr)
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts:
+        raise NoArtwork("Geen artwork gevonden op de scan.")
+    cnts = sorted(cnts, key=cv2.contourArea, reverse=True)
+    big = cv2.contourArea(cnts[0])
+    coverage = big / float(mask.shape[0] * mask.shape[1])
+    if coverage < 0.01:
+        raise NoArtwork("Geen artwork gevonden op de scan.")
+    objects = sum(1 for c in cnts if cv2.contourArea(c) > 0.05 * big)
+    (cx, cy), (rw, rh), ang = cv2.minAreaRect(cnts[0])
+    # normaliseren naar (-45, 45]
+    if ang > 45:
+        ang -= 90
+        rw, rh = rh, rw
+    elif ang <= -45:
+        ang += 90
+        rw, rh = rh, rw
+    s = 1.0 / scale
+    return Detection(angle=float(ang), center=(cx * s, cy * s), size=(rw * s, rh * s), objects=objects,
+                     coverage=coverage, background=tuple(int(v) for v in bg), threshold=thr)
+
+
+# ---------------------------------------------------------------- rechtzetten en bijsnijden
+
+def _rotate_bound(img: np.ndarray, angle: float, center: tuple[float, float], fill, interp=cv2.INTER_CUBIC):
+    h, w = img.shape[:2]
+    M = cv2.getRotationMatrix2D(center, angle, 1.0)
+    corners = np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1]], dtype=np.float64)
+    pts = corners @ M.T
+    x0, y0 = pts.min(axis=0)
+    x1, y1 = pts.max(axis=0)
+    M[0, 2] -= x0
+    M[1, 2] -= y0
+    nw, nh = int(math.ceil(x1 - x0)), int(math.ceil(y1 - y0))
+    out = cv2.warpAffine(img, M, (nw, nh), flags=interp, borderMode=cv2.BORDER_CONSTANT, borderValue=fill)
+    return out, M
+
+
+def straighten_and_crop(img: np.ndarray, det: Detection, angle: float | None = None,
+                        crop: tuple[float, float, float, float] | None = None,
+                        background=(255, 255, 255)) -> tuple[np.ndarray, float]:
+    """Zet recht en snijdt bij. crop = (x0, y0, x1, y1) als fracties van het rechtgezette beeld (handmatig kader)."""
+    a = det.angle if angle is None else angle
+    if abs(a) < 0.05:
+        a = 0.0
+    fill = tuple(int(v) for v in det.background)
+    if a:
+        rot, M = _rotate_bound(img, a, det.center, fill)
+    else:
+        rot, M = img, np.array([[1, 0, 0], [0, 1, 0]], dtype=np.float64)
+    H, W = rot.shape[:2]
+    if crop:
+        x0, y0, x1, y1 = crop[0] * W, crop[1] * H, crop[2] * W, crop[3] * H
+    else:
+        cx, cy = M @ np.array([det.center[0], det.center[1], 1.0])
+        bw, bh = det.size
+        x0, y0, x1, y1 = cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2
+    x0, y0 = max(0, int(round(x0))), max(0, int(round(y0)))
+    x1, y1 = min(W, int(round(x1))), min(H, int(round(y1)))
+    if x1 - x0 < 10 or y1 - y0 < 10:
+        raise NoArtwork("Het kader is te klein.")
+    out = rot[y0:y1, x0:x1].copy()
+    # alles buiten de contour van het artwork wordt wit (afgeronde hoeken, randjes achtergrond)
+    bg = np.array(fill, dtype=np.float32)
+    mask = _object_mask(out, bg, close_px=max(9, round(min(out.shape[:2]) / 40)), thr=det.threshold)
+    if mask.any():
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        keep = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])) if n > 1 else 0
+        obj = (labels == keep).astype(np.uint8)
+        # 1 px van de overgang naar de achtergrond weghalen (anti-aliasrandje bij afgeronde hoeken);
+        # aan de beeldrand gebeurt niets, dus rechte zijden van het artwork blijven intact
+        obj = cv2.erode(obj, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_REPLICATE).astype(bool)
+        out[~obj] = background
+    return out, a
+
+
+def add_border(img: np.ndarray, px: int, color=(255, 255, 255)) -> np.ndarray:
+    if px <= 0:
+        return img
+    return cv2.copyMakeBorder(img, px, px, px, px, cv2.BORDER_CONSTANT, value=tuple(int(c) for c in color))
+
+
+# ---------------------------------------------------------------- opslaan
+
+def _xmp(meta: dict[str, str]) -> bytes:
+    def esc(s: str) -> str:
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    title = esc(meta.get("title", ""))
+    desc = esc(meta.get("description", ""))
+    creator = esc(meta.get("creator", ""))
+    date = esc(meta.get("date", ""))
+    return (
+        '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/">'
+        f'<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{title}</rdf:li></rdf:Alt></dc:title>'
+        f'<dc:description><rdf:Alt><rdf:li xml:lang="x-default">{desc}</rdf:li></rdf:Alt></dc:description>'
+        f'<dc:creator><rdf:Seq><rdf:li>{creator}</rdf:li></rdf:Seq></dc:creator>'
+        f'<xmp:CreateDate>{date}</xmp:CreateDate><xmp:CreatorTool>CD Artwork</xmp:CreatorTool>'
+        '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>'
+    ).encode("utf-8")
+
+
+def save_tiff(img: np.ndarray, path: Path, dpi: float, icc: bytes | None, meta: dict[str, str]) -> None:
+    ifd = ImageFileDirectory_v2()
+    ifd[270] = meta.get("description", "")
+    ifd[305] = "CD Artwork"
+    ifd[306] = datetime.now().strftime("%Y:%m:%d %H:%M:%S")
+    ifd[700] = _xmp(meta)
+    ifd.tagtype[700] = 1  # BYTE
+    kw = {"compression": "tiff_lzw", "dpi": (dpi, dpi), "tiffinfo": ifd}
+    if icc:
+        kw["icc_profile"] = icc
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp.tif")
+    Image.fromarray(img).save(tmp, format="TIFF", **kw)
+    tmp.replace(path)
+
+
+def process(original: Path, archive: Path, *, border_px: int = 3, background=(255, 255, 255),
+            expected_mm: tuple[float, float] | None = None, override: dict | None = None,
+            warn_angle: float = 5.0, max_auto_angle: float = 15.0, warn_size_mm: float = 3.0,
+            meta: dict[str, str] | None = None) -> Result:
+    img, dpi, icc = load(original)
+    det = detect(img)
+    angle = crop = None
+    if override:
+        angle = override.get("angle")
+        crop = tuple(override["crop"]) if override.get("crop") else None
+    out, used = straighten_and_crop(img, det, angle, crop, background)
+    out = add_border(out, border_px, background)
+    save_tiff(out, archive, dpi, icc, meta or {})
+    h, w = out.shape[:2]
+    inner = (w - 2 * border_px, h - 2 * border_px)
+    mm = (round(inner[0] / dpi * 25.4, 1), round(inner[1] / dpi * 25.4, 1))
+    warnings: list[str] = []
+    if not override:
+        if abs(used) > max_auto_angle:
+            warnings.append(f"Hoek {used:+.1f}° is groter dan {max_auto_angle:.0f}°: kader controleren")
+        elif abs(used) > warn_angle:
+            warnings.append(f"Hoek {used:+.1f}° is groter dan {warn_angle:.0f}°: kader controleren")
+        if det.objects > 1:
+            warnings.append(f"{det.objects} losse delen op de glasplaat gevonden")
+        if expected_mm:
+            ew, eh = expected_mm
+            d = min(max(abs(mm[0] - ew), abs(mm[1] - eh)), max(abs(mm[0] - eh), abs(mm[1] - ew)))
+            if d > warn_size_mm:
+                warnings.append(f"Formaat {mm[0]:.1f} × {mm[1]:.1f} mm wijkt af van {ew:.0f} × {eh:.0f} mm")
+    return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings)
+
+
+# ---------------------------------------------------------------- Discogs
+
+def _to_srgb(im: Image.Image) -> Image.Image:
+    icc = im.info.get("icc_profile")
+    if im.mode != "RGB":
+        im = im.convert("RGB")
+    if icc:
+        try:
+            src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+            dst = ImageCms.createProfile("sRGB")
+            im = ImageCms.profileToProfile(im, src, dst, outputMode="RGB")
+        except Exception:
+            pass
+    return im
+
+
+def discogs_jpeg(archive: Path, out: Path, *, long_side: int = 1600, quality: int = 88,
+                 max_bytes: int = 4_000_000, box: tuple[int, int, int, int] | None = None) -> dict:
+    with Image.open(archive) as src:
+        src.load()
+        im = _to_srgb(src.copy())
+        if box:
+            im = im.crop(box)
+        w, h = im.size
+        f = min(1.0, long_side / max(w, h))
+        if f < 1:
+            im = im.resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS)
+    q = quality
+    while True:
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=q, progressive=True, optimize=True, subsampling="4:2:0")
+        if buf.tell() <= max_bytes or q <= 40:
+            break
+        q -= 5
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(buf.getvalue())
+    return {"file": out.name, "size": list(im.size), "bytes": buf.tell(), "quality": q}
+
+
+def discogs_name(n: int, label: str) -> str:
+    s = label.replace("p. ", "p").replace("–", "-")
+    s = re.sub(r'[<>:"/\\|?*]', "-", s)
+    return f"{n:02d} {s}.jpg"
