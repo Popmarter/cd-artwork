@@ -1,3 +1,6 @@
+**0.1.4**
+- Verwijderde of ontbrekende onderdelen staan onder *+ Onderdeel toevoegen → Ontbreekt of verwijderd*: ontbrekende bookletspreads tussen de bestaande, de voor- en achterkant en de inlay. Kies er een en hij komt op de juiste plek in de lijst terug, klaar om te scannen. Dit werkt ook na het sluiten van de app.
+
 **0.1.3**
 - Nieuwe knop **Akkoord** (sneltoets A) bij een scan met een gele waarschuwing: heb je de scan bekeken en is hij goed, dan wordt het onderdeel groen. De waarschuwingen blijven zichtbaar met "(akkoord)" en staan in het logboek. Wordt de scan later opnieuw verwerkt, dan vervalt het akkoord.
 

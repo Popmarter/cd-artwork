@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFormLayout, QFrame, Q
                                QListWidgetItem, QMenu, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from cdartwork import naps2
-from cdartwork.parts import extra, next_spread
+from cdartwork.parts import extra, missing, next_spread, position_for
 from cdartwork.ui.dialogs import CropDialog, ProfileDialog
 from cdartwork.ui.widgets import ImageView, PartRow, load_image, thumb_icon
 
@@ -66,12 +66,10 @@ class ScanTab(QWidget):
         self.list.currentRowChanged.connect(self.on_row)
         sl.addWidget(self.list, 1)
         add = QPushButton("+ Onderdeel toevoegen", objectName="ghost")
-        menu = QMenu(add)
-        menu.addAction("Bookletspread (volgende pagina's)", lambda: self.add_part("spread"))
-        menu.addAction("Obi-strip", lambda: self.add_part("obi"))
-        menu.addAction("Sticker", lambda: self.add_part("sticker"))
-        menu.addAction("Overig", lambda: self.add_part("other"))
-        add.setMenu(menu)
+        self.add_menu = QMenu(add)
+        self.add_menu.aboutToShow.connect(self.build_add_menu)
+        self.build_add_menu()
+        add.setMenu(self.add_menu)
         sl.addWidget(add)
         root.addWidget(side)
 
@@ -450,6 +448,27 @@ class ScanTab(QWidget):
         self.refresh(p.id)
 
     # ------------------------------------------------------------ onderdelen
+    def build_add_menu(self):
+        menu = self.add_menu
+        menu.clear()
+        menu.addAction("Bookletspread (volgende pagina's)", lambda: self.add_part("spread"))
+        menu.addAction("Obi-strip", lambda: self.add_part("obi"))
+        menu.addAction("Sticker", lambda: self.add_part("sticker"))
+        menu.addAction("Overig", lambda: self.add_part("other"))
+        gone = missing(self.prj.parts) if self.prj else []
+        if gone:
+            menu.addSection("Ontbreekt of verwijderd")
+            for p in gone:
+                menu.addAction(p.label, lambda p=p: self.add_missing(p))
+
+    def add_missing(self, part):
+        if not self.prj:
+            return
+        self.prj.insert(part, position_for(part, self.prj.parts))
+        self.refresh(part.id)
+        self.main.toast(f"{part.label} teruggezet, klaar om te scannen")
+        self.main.after_parts_changed()
+
     def add_part(self, kind: str):
         if not self.prj:
             return

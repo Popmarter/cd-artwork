@@ -223,3 +223,17 @@ def test_naps2_profile_problems(tmp_path, monkeypatch):
     probs = naps2.profile_problems("P")
     assert len(probs) == 2 and "100 dpi" in probs[0]
     assert naps2.profile_problems("bestaat-niet") == []
+
+
+def test_missing_parts_after_delete():
+    from cdartwork.parts import checklist, missing, position_for
+    parts = checklist("stapled", 8, inlay=True)
+    labels = [p.label for p in parts]
+    assert missing(parts) == []
+    del parts[1]  # Booklet p. 02–03
+    del parts[-2:]  # inlay achter- en binnenkant
+    gone = missing(parts)
+    assert [p.label for p in gone] == ["Booklet p. 02–03", "Inlay achterkant", "Inlay binnenkant"]
+    for p in gone:
+        parts.insert(position_for(p, parts), p)
+    assert [p.label for p in parts] == labels

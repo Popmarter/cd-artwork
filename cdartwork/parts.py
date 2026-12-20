@@ -92,6 +92,44 @@ def next_spread(parts: list[Part]) -> tuple[Part, int]:
     return spread(2), cover + 1
 
 
+_ORDER = ["booklet_cover", "booklet_spread", "booklet_page", "booklet_back", "poster",
+          "inlay_back", "inlay_inside", "obi", "sticker", "other"]
+
+
+def _key(p: Part) -> tuple[int, int]:
+    first = int(p.pages.split("-")[0]) if p.pages[:1].isdigit() else 0
+    return _ORDER.index(p.kind), first
+
+
+def missing(parts: list[Part]) -> list[Part]:
+    """Vaste onderdelen die (nog) niet in de lijst staan, bv. na verwijderen: ontbrekende bookletspreads
+    tussen de bestaande, en voorkant, achterkant en inlay als die er niet zijn."""
+    out: list[Part] = []
+    have = {p.kind for p in parts}
+    spreads = [p for p in parts if p.kind == "booklet_spread" and p.pages[:1].isdigit()]
+    if "booklet_cover" not in have:
+        out.append(Part("booklet_cover", "Booklet voorkant"))
+    if spreads:
+        present = {int(p.pages.split("-")[0]) for p in spreads}
+        last = max(present)
+        out += [spread(a) for a in range(2, last, 2) if a not in present]
+    if "booklet_back" not in have:
+        out.append(Part("booklet_back", "Booklet achterkant"))
+    for kind in ("inlay_back", "inlay_inside"):
+        if kind not in have:
+            out.append(Part(kind, KINDS[kind][0]))
+    return out
+
+
+def position_for(part: Part, parts: list[Part]) -> int:
+    """Plek in de lijst volgens de vaste volgorde (voorkant, spreads op pagina, achterkant, inlay, ...)."""
+    k = _key(part)
+    for i, p in enumerate(parts):
+        if _key(p) > k:
+            return i
+    return len(parts)
+
+
 def extra(kind: str, parts: list[Part]) -> Part:
     name = KINDS[kind][0]
     n = sum(1 for p in parts if p.kind == kind)
