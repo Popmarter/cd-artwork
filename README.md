@@ -33,6 +33,8 @@ De app geeft zelf `--tiffcomp lzw` mee, dus de originelen zijn verliesvrije TIFF
 
 **Tip:** leg een vel mat zwart karton op het artwork voordat je de klep sluit. Heeft het artwork zwarte randen, gebruik
 dan wit karton. De app herkent de achtergrondkleur zelf.
+Scan je zonder karton en is het papier bijna even licht als de klep, dan zoekt de app de dunne schaduwranden van het
+papier. Controleer zo'n scan even; met *Kader aanpassen* zet je het kader en de draairichting zelf.
 
 ## Mappen per release
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -284,6 +285,32 @@ class ScanTab(QWidget):
         if s.naps2_use_profile and not naps2.profile_exists(s.naps2_profile):
             if ProfileDialog(s, self).exec() == 0:
                 return False
+        while s.naps2_use_profile:
+            problems = naps2.profile_problems(s.naps2_profile)
+            if not problems:
+                break
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("NAPS2-profiel controleren")
+            box.setText(f"Het profiel {s.naps2_profile} is niet goed ingesteld:")
+            box.setInformativeText("\n".join("• " + x for x in problems) +
+                                   "\n\nPas het profiel aan in NAPS2 (Profielen → Bewerken) en klik op Opnieuw controleren.")
+            open_b = box.addButton("NAPS2 openen", QMessageBox.ActionRole)
+            again = box.addButton("Opnieuw controleren", QMessageBox.ActionRole)
+            anyway = box.addButton("Toch scannen", QMessageBox.DestructiveRole)
+            box.addButton("Annuleren", QMessageBox.RejectRole)
+            box.setDefaultButton(again)
+            box.exec()
+            b = box.clickedButton()
+            if b is open_b:
+                try:
+                    subprocess.Popen([str(naps2.gui_exe(s.naps2_console))])
+                except OSError:
+                    pass
+            elif b is anyway:
+                break
+            elif b is not again:
+                return False
         return True
 
     def scan(self):
@@ -387,7 +414,7 @@ class ScanTab(QWidget):
         if not p:
             return
         st = self.prj.state(p)
-        dlg = CropDialog(self.prj.original(p), st.override, self)
+        dlg = CropDialog(self.prj.original(p), st.override, self, expected_mm=p.expected_mm, quarter=st.quarter)
         r = dlg.exec()
         if r == 0:
             return

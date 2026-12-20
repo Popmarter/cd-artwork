@@ -59,6 +59,7 @@ class PartState:
     base: str = ""  # bestandsnaam zonder extensie, bv. "03 booklet p04-05"
     sha256: str = ""
     angle: float = 0.0
+    quarter: int = 0  # kwartslagen tegen de klok in na bijsnijden
     size_px: list[int] = field(default_factory=list)
     size_mm: list[float] = field(default_factory=list)
     dpi: float = 600.0

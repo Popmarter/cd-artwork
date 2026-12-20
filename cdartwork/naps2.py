@@ -44,6 +44,49 @@ def profile_exists(name: str) -> bool:
     return name in list_profiles()
 
 
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def profile_settings(name: str) -> dict[str, str] | None:
+    """De opgeslagen instellingen van een NAPS2-profiel (alleen de eenvoudige velden), of None."""
+    p = profiles_xml()
+    if not p.is_file():
+        return None
+    try:
+        root = ET.parse(p).getroot()
+    except ET.ParseError:
+        return None
+    for prof in root.iter():
+        if _local(prof.tag) != "ScanProfile":
+            continue
+        vals = {_local(c.tag): (c.text or "").strip() for c in prof if len(c) == 0}
+        if vals.get("DisplayName") == name:
+            return vals
+    return None
+
+
+def profile_problems(name: str) -> list[str]:
+    """Instellingen van het profiel die een scan niet archiefwaardig maken of de nabewerking hinderen."""
+    v = profile_settings(name)
+    if not v:
+        return []
+    out = []
+    res = v.get("Resolution", "")
+    m = re.search(r"(\d+)", res)
+    if m and int(m.group(1)) < 600:
+        out.append(f"Resolutie staat op {m.group(1)} dpi; dat moet 600 dpi zijn.")
+    if v.get("BitDepth") and v["BitDepth"] != "C24Bit":
+        out.append("Bitdiepte is geen 24-bit kleur.")
+    if v.get("AutoDeskew", "").lower() == "true":
+        out.append("Auto-rechtzetten staat aan; zet dat uit (CD Artwork zet zelf recht, het origineel blijft onbewerkt).")
+    if v.get("MaxQuality", "").lower() == "false":
+        out.append("'Maximale kwaliteit' staat uit.")
+    if v.get("ExcludeBlankPages", "").lower() == "true":
+        out.append("'Lege pagina's uitsluiten' staat aan.")
+    return out
+
+
 def gui_exe(console: str) -> Path:
     return Path(console).with_name("NAPS2.exe")
 

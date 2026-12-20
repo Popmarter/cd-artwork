@@ -87,7 +87,7 @@ def test_size_warning(tmp_path):
     res = imaging.process(src, tmp_path / "a.tif", expected_mm=(120, 120))
     assert any("wijkt af" in x for x in res.warnings)
     res2 = imaging.process(src, tmp_path / "b.tif", expected_mm=(151, 118))
-    assert not res2.warnings
+    assert not [x for x in res2.warnings if "dpi" not in x]
 
 
 def test_discogs_jpeg(tmp_path):
@@ -168,3 +168,58 @@ def test_archive_root_default_and_migration(tmp_path, monkeypatch):
     assert config.can_write(tmp_path / "nieuw")
     (tmp_path / "bestand.txt").write_text("x")
     assert not config.can_write(tmp_path / "bestand.txt" / "sub")  # een bestand kan geen map bevatten
+
+
+def _cream_spread(dpi=150, angle=1.5):
+    """Crème booklet (240 x 120 mm) rechtop op een witte klep: alleen een dun schaduwrandje en tekstregels."""
+    import cv2
+    from PIL import Image, ImageDraw
+    mm = dpi / 25.4
+    W, H = int(216 * mm), int(297 * mm)
+    lid = np.full((H, W, 3), (238, 239, 240), np.uint8)
+    pw, ph = int(120 * mm), int(240 * mm)
+    paper = Image.new("RGB", (pw, ph), (241, 239, 233))
+    d = ImageDraw.Draw(paper)
+    for i in range(30):  # tekstregels dwars (het booklet ligt een kwartslag gedraaid)
+        x = int(12 * mm + i * 3.2 * mm)
+        if x > pw - 10 * mm:
+            break
+        d.rectangle([x, int(20 * mm), x + 2, int((60 + (i * 37) % 90) * mm)], fill=(40, 40, 40))
+    d.line([(0, ph // 2), (pw, ph // 2)], fill=(225, 223, 218), width=1)  # vouw
+    p = np.asarray(paper).copy()
+    p[:, :2] = (226, 226, 226)  # schaduwrandjes van het papier
+    p[:, -2:] = (226, 226, 226)
+    p[-2:, :] = (226, 226, 226)
+    x0, y0 = int(40 * mm), 0  # bovenkant tegen de rand van de glasplaat
+    lid[y0:y0 + ph, x0:x0 + pw] = p
+    M = cv2.getRotationMatrix2D((x0 + pw / 2, ph / 2), angle, 1.0)
+    lid = cv2.warpAffine(lid, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    noise = np.random.default_rng(1).normal(0, 1.2, lid.shape)
+    return np.clip(lid + noise, 0, 255).astype(np.uint8), dpi
+
+
+def test_cream_paper_on_white_lid(tmp_path):
+    from PIL import Image
+    from cdartwork import imaging
+    arr, dpi = _cream_spread()
+    src = tmp_path / "spread.tif"
+    Image.fromarray(arr).save(src, dpi=(dpi, dpi))
+    r = imaging.process(src, tmp_path / "out.tif", expected_mm=(240, 120), orient=lambda img: 3)
+    assert r.quarter == 3
+    assert abs(r.size_mm[0] - 240) < 4 and abs(r.size_mm[1] - 120) < 4, r.size_mm
+    assert abs(abs(r.angle) - 1.5) < 0.4, r.angle
+    assert any("papierranden" in w for w in r.warnings)
+    assert any("150 dpi" in w for w in r.warnings)
+
+
+def test_naps2_profile_problems(tmp_path, monkeypatch):
+    from cdartwork import naps2
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    (tmp_path / "NAPS2").mkdir()
+    (tmp_path / "NAPS2" / "profiles.xml").write_text(
+        '<?xml version="1.0"?><ArrayOfScanProfile><ScanProfile><DisplayName>P</DisplayName>'
+        '<Resolution>Dpi100</Resolution><BitDepth>C24Bit</BitDepth><AutoDeskew>true</AutoDeskew>'
+        '<MaxQuality>true</MaxQuality></ScanProfile></ArrayOfScanProfile>', encoding="utf-8")
+    probs = naps2.profile_problems("P")
+    assert len(probs) == 2 and "100 dpi" in probs[0]
+    assert naps2.profile_problems("bestaat-niet") == []

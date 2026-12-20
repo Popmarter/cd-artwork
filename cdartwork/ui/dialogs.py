@@ -292,14 +292,15 @@ class _CropView(ImageView):
 class CropDialog(QDialog):
     """Handmatig kader: hoek instellen en een rechthoek trekken over het rechtgezette beeld."""
 
-    def __init__(self, original: Path, override: dict | None, parent=None):
+    def __init__(self, original: Path, override: dict | None, parent=None, expected_mm=None, quarter: int = 0):
         super().__init__(parent)
         self.setWindowTitle("Kader aanpassen")
         self.resize(1000, 720)
-        img, _, _ = imaging.load(original)
+        img, dpi, _ = imaging.load(original)
         f = min(1.0, 1600 / max(img.shape[:2]))
         self.small = cv2.resize(img, (round(img.shape[1] * f), round(img.shape[0] * f)), interpolation=cv2.INTER_AREA)
-        self.det = imaging.detect(self.small)
+        self.det = imaging.detect(self.small, dpi * f, expected_mm)
+        self.quarter = int(override["quarter"]) if override and override.get("quarter") is not None else int(quarter or 0)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         top.addWidget(QLabel("Hoek"))
@@ -307,6 +308,11 @@ class CropDialog(QDialog):
         self.angle.setValue(override["angle"] if override and override.get("angle") is not None else self.det.angle)
         self.angle.valueChanged.connect(self.redraw)
         top.addWidget(self.angle)
+        self.turn = QPushButton()
+        self.turn.setToolTip("Hoe het archiefbestand gedraaid wordt na het bijsnijden")
+        self.turn.clicked.connect(self.next_quarter)
+        self._turn_text()
+        top.addWidget(self.turn)
         hint = QLabel("Sleep met de muis een kader om het artwork. Alles buiten het kader valt weg.")
         hint.setStyleSheet("color:#9097a3;")
         top.addWidget(hint, 1)
@@ -343,6 +349,13 @@ class CropDialog(QDialog):
         self.view.set_rect(r)
         self._initial_crop = None
 
+    def _turn_text(self):
+        self.turn.setText({0: "Niet draaien", 1: "Kwartslag linksom ↺", 2: "Halve slag", 3: "Kwartslag rechtsom ↻"}[self.quarter])
+
+    def next_quarter(self):
+        self.quarter = (self.quarter + 1) % 4
+        self._turn_text()
+
     def auto(self):
         self.result_override = None
         self.done(2)
@@ -351,5 +364,5 @@ class CropDialog(QDialog):
         w, h = self.view.image_size()
         r = self.view.rect_item.rect() if self.view.rect_item else QRectF(0, 0, w, h)
         crop = [max(0.0, r.left() / w), max(0.0, r.top() / h), min(1.0, r.right() / w), min(1.0, r.bottom() / h)]
-        self.result_override = {"angle": self.angle.value(), "crop": crop}
+        self.result_override = {"angle": self.angle.value(), "crop": crop, "quarter": self.quarter}
         super().accept()

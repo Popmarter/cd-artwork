@@ -29,15 +29,18 @@ def process_part(prj: Project, part: Part, s: Settings) -> None:
     res = imaging.process(
         orig, prj.archive(part), border_px=s.border_px, background=tuple(s.background),
         expected_mm=part.expected_mm, override=st.override, warn_angle=s.warn_angle,
-        max_auto_angle=s.max_auto_angle, warn_size_mm=s.warn_size_mm, meta=meta_for(prj, part))
+        max_auto_angle=s.max_auto_angle, warn_size_mm=s.warn_size_mm, meta=meta_for(prj, part),
+        orient=ocr.best_quarter)
     st.angle = res.angle
+    st.quarter = res.quarter
     st.size_px = list(res.size_px)
     st.size_mm = list(res.size_mm)
     st.dpi = res.dpi
     st.warnings = res.warnings
     st.status = "check" if res.warnings else "ok"
     st.error = ""
-    prj.add_log(f"Verwerkt: {part.label}, hoek {res.angle:+.2f}°, {res.size_mm[0]} × {res.size_mm[1]} mm")
+    turned = {1: ", kwartslag linksom", 2: ", halve slag", 3: ", kwartslag rechtsom"}.get(res.quarter, "")
+    prj.add_log(f"Verwerkt: {part.label}, hoek {res.angle:+.2f}°{turned}, {res.size_mm[0]} × {res.size_mm[1]} mm")
 
 
 def detect_barcode(path: Path) -> str:

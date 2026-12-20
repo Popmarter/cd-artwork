@@ -75,6 +75,25 @@ def _blocks(lines: list[dict]) -> list[list[int]]:
     return sorted(blocks, key=key)
 
 
+def best_quarter(img: np.ndarray) -> int:
+    """Kiest tussen een kwartslag linksom (1) en rechtsom (3) aan de hand van hoe goed de tekst leesbaar is.
+    Zonder leesbare tekst: 1."""
+    f = min(1.0, 1400 / max(img.shape[:2]))
+    small = cv2.resize(img, (round(img.shape[1] * f), round(img.shape[0] * f)), interpolation=cv2.INTER_AREA) if f < 1 else img
+    best, best_score = 1, -1.0
+    for k in (1, 3):
+        try:
+            res = engine()(np.ascontiguousarray(np.rot90(small, k)))
+            txts = list(res.txts or ())
+            scores = list(res.scores or ())
+        except Exception:
+            continue
+        score = sum(sc * len(t) for t, sc in zip(txts, scores) if sc >= 0.6)
+        if score > best_score:
+            best, best_score = k, score
+    return best
+
+
 def read(archive: Path, threshold: float = 0.85) -> dict:
     img, dpi, _ = load(archive)
     f = min(1.0, OCR_DPI / max(dpi, 1))

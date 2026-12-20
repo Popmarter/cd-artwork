@@ -27,6 +27,8 @@ class Detection:
     coverage: float  # deel van de scan dat artwork is
     background: tuple[int, int, int]
     threshold: float = 30.0
+    method: str = "kleur"  # "kleur": artwork wijkt af van de achtergrond; "randen": gevonden aan de papierranden
+    fill: float = 1.0  # deel van het kader dat het gevonden object vult
 
 
 @dataclass
@@ -36,6 +38,7 @@ class Result:
     size_mm: tuple[float, float]
     dpi: float
     warnings: list[str] = field(default_factory=list)
+    quarter: int = 0  # aantal kwartslagen tegen de klok in na het bijsnijden
 
 
 class NoArtwork(Exception):
@@ -87,10 +90,7 @@ def _object_mask(img: np.ndarray, bg: np.ndarray, close_px: int, thr: float) -> 
     return filled
 
 
-def detect(img: np.ndarray) -> Detection:
-    h, w = img.shape[:2]
-    scale = min(1.0, DETECT_MAX / max(h, w))
-    small = cv2.resize(img, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else img
+def _detect_color(small: np.ndarray, scale: float) -> tuple[Detection, np.ndarray]:
     bg, thr = _background(small)
     mask = _object_mask(small, bg, close_px=max(9, round(min(small.shape[:2]) / 60)), thr=thr)
     cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -99,7 +99,7 @@ def detect(img: np.ndarray) -> Detection:
     cnts = sorted(cnts, key=cv2.contourArea, reverse=True)
     big = cv2.contourArea(cnts[0])
     coverage = big / float(mask.shape[0] * mask.shape[1])
-    if coverage < 0.01:
+    if coverage < 0.002:
         raise NoArtwork("Geen artwork gevonden op de scan.")
     objects = sum(1 for c in cnts if cv2.contourArea(c) > 0.05 * big)
     (cx, cy), (rw, rh), ang = cv2.minAreaRect(cnts[0])
@@ -111,8 +111,160 @@ def detect(img: np.ndarray) -> Detection:
         ang += 90
         rw, rh = rh, rw
     s = 1.0 / scale
-    return Detection(angle=float(ang), center=(cx * s, cy * s), size=(rw * s, rh * s), objects=objects,
-                     coverage=coverage, background=tuple(int(v) for v in bg), threshold=thr)
+    det = Detection(angle=float(ang), center=(cx * s, cy * s), size=(rw * s, rh * s), objects=objects,
+                    coverage=coverage, background=tuple(int(v) for v in bg), threshold=thr,
+                    fill=float(big / max(1.0, rw * rh)))
+    return det, mask
+
+
+def _runs(binary: np.ndarray, length: int, vertical: bool) -> np.ndarray:
+    """Houdt alleen rechte lijnstukken over van minstens `length` px (kleine onderbrekingen en 1 px scheefstand mogen)."""
+    gap = max(3, length // 40)
+    if vertical:
+        b = cv2.dilate(binary, np.ones((1, 3), np.uint8))
+        b = cv2.morphologyEx(b, cv2.MORPH_CLOSE, np.ones((gap, 1), np.uint8))
+        return cv2.morphologyEx(b, cv2.MORPH_OPEN, np.ones((length, 1), np.uint8))
+    b = cv2.dilate(binary, np.ones((3, 1), np.uint8))
+    b = cv2.morphologyEx(b, cv2.MORPH_CLOSE, np.ones((1, gap), np.uint8))
+    return cv2.morphologyEx(b, cv2.MORPH_OPEN, np.ones((1, length), np.uint8))
+
+
+def _detect_edges(small: np.ndarray, scale: float, dpi: float, content: np.ndarray, bg,
+                  expected_mm: tuple[float, float] | None, max_angle: float = 15.0) -> Detection | None:
+    """Voor licht papier op een lichte klep: zoek de dunne schaduwlijnen van de papierranden.
+    Werkt op de rechte randen rond de inhoud; een zijde zonder lijn (papier tegen de rand van de glasplaat)
+    wordt aangevuld met het verwachte formaat of de beeldrand."""
+    px_mm = dpi * scale / 25.4
+    if px_mm < 1.5:
+        return None
+    gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+    k = max(3, int(round(1.2 * px_mm)) | 1)
+    bh = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    noise = float(np.median(bh)) + 3 * float(np.median(np.abs(bh - np.median(bh)))) * 1.4826
+    edges = (bh > max(3.0, noise)).astype(np.uint8) * 255
+
+    # hoek: lengtegewogen modus van lange rechte lijnen (papierranden en tekstregels lopen evenwijdig)
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 1440, threshold=int(25 * px_mm),
+                            minLineLength=int(35 * px_mm), maxLineGap=int(1.5 * px_mm))
+    if lines is None:
+        return None
+    hist: dict[float, float] = {}
+    for x1, y1, x2, y2 in lines.reshape(-1, 4):
+        a = math.degrees(math.atan2(y2 - y1, x2 - x1))
+        a = (a + 45) % 90 - 45
+        if abs(a) <= max_angle:
+            key = round(a * 4) / 4
+            hist[key] = hist.get(key, 0.0) + math.hypot(x2 - x1, y2 - y1)
+    if not hist:
+        return None
+    best = max(hist, key=hist.get)
+    num = den = 0.0
+    for x1, y1, x2, y2 in lines.reshape(-1, 4):
+        a = (math.degrees(math.atan2(y2 - y1, x2 - x1)) + 45) % 90 - 45
+        if abs(a - best) <= 0.3:
+            L = math.hypot(x2 - x1, y2 - y1)
+            num += a * L
+            den += L
+    angle = num / den if den else best
+
+    h, w = gray.shape
+    c = (w / 2.0, h / 2.0)
+    M = cv2.getRotationMatrix2D(c, angle, 1.0)
+    rot = lambda m: cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_NEAREST, borderValue=0)
+    e = rot(edges)
+    valid = cv2.erode(rot(np.full((h, w), 255, np.uint8)), np.ones((int(2 * px_mm) | 1,) * 2, np.uint8),
+                      borderType=cv2.BORDER_CONSTANT, borderValue=0)  # randen van de glasplaat tellen niet
+    e[valid == 0] = 0
+    # stofjes en haren op de klep tellen niet als inhoud: alleen delen van betekenis
+    n, lab, st, _ = cv2.connectedComponentsWithStats((content > 0).astype(np.uint8))
+    if n > 1:
+        big = st[1:, cv2.CC_STAT_AREA].max()
+        keep = np.zeros(n, bool)
+        keep[1:] = st[1:, cv2.CC_STAT_AREA] >= max(0.02 * big, (2 * px_mm) ** 2)
+        content = keep[lab].astype(np.uint8) * 255
+    cont = rot(content)
+    ys, xs = np.nonzero(cont)
+    if len(xs) < 20:
+        return None
+    cx0, cx1 = np.percentile(xs, 0.2), np.percentile(xs, 99.8)
+    cy0, cy1 = np.percentile(ys, 0.2), np.percentile(ys, 99.8)
+    L = int(25 * px_mm)
+    vx = np.nonzero(_runs(e, L, True).any(axis=0))[0]
+    hy = np.nonzero(_runs(e, L, False).any(axis=1))[0]
+    tol = 1.0 * px_mm
+    side = {
+        "l": vx[vx <= cx0 + tol].min() if (vx <= cx0 + tol).any() else None,
+        "r": vx[vx >= cx1 - tol].max() if (vx >= cx1 - tol).any() else None,
+        "t": hy[hy <= cy0 + tol].min() if (hy <= cy0 + tol).any() else None,
+        "b": hy[hy >= cy1 - tol].max() if (hy >= cy1 - tol).any() else None,
+    }
+    found = sum(v is not None for v in side.values())
+    if found < 2 or (side["l"] is None and side["r"] is None) or (side["t"] is None and side["b"] is None):
+        return None
+    vy, vxs = np.nonzero(valid)
+    lim = (vxs.min(), vxs.max(), vy.min(), vy.max())
+    # verwachte maat in px, in de stand die het best past bij wat al gevonden is
+    exp = None
+    if expected_mm:
+        ew, eh = (v * px_mm for v in expected_mm)
+        fw = side["r"] - side["l"] if side["l"] is not None and side["r"] is not None else None
+        fh = side["b"] - side["t"] if side["t"] is not None and side["b"] is not None else None
+        if fw is None and fh is None:  # geen volledig paar: kijk naar de vorm van de inhoud
+            fw, fh = cx1 - cx0, cy1 - cy0
+            exp = (max(ew, eh), min(ew, eh)) if fw >= fh else (min(ew, eh), max(ew, eh))
+        else:
+            def err(W, H):
+                return sum(abs(f - x) for f, x in ((fw, W), (fh, H)) if f is not None)
+            exp = (ew, eh) if err(ew, eh) <= err(eh, ew) else (eh, ew)
+    def fill(a, b, size, lo, hi):
+        if a is None:
+            a = max(lo, b - size) if size else lo
+        if b is None:
+            b = min(hi, a + size) if size else hi
+        return a, b
+    x0, x1 = fill(side["l"], side["r"], exp[0] if exp else None, lim[0], lim[1])
+    y0, y1 = fill(side["t"], side["b"], exp[1] if exp else None, lim[2], lim[3])
+    if x1 - x0 < 20 * px_mm or y1 - y0 < 20 * px_mm:
+        return None
+    inside = cont[int(y0):int(y1) + 1, int(x0):int(x1) + 1].astype(bool).sum()
+    if inside < 0.97 * cont.astype(bool).sum():
+        return None
+    # middelpunt terug naar het oorspronkelijke (niet gedraaide) beeld
+    Mi = cv2.invertAffineTransform(M)
+    mx, my = Mi @ np.array([(x0 + x1) / 2.0, (y0 + y1) / 2.0, 1.0])
+    s = 1.0 / scale
+    return Detection(angle=float(angle), center=(mx * s, my * s), size=((x1 - x0 + 1) * s, (y1 - y0 + 1) * s),
+                     objects=1, coverage=float((x1 - x0) * (y1 - y0) / (w * h)),
+                     background=tuple(int(v) for v in bg), threshold=30.0, method="randen", fill=1.0)
+
+
+def detect(img: np.ndarray, dpi: float = 600.0, expected_mm: tuple[float, float] | None = None) -> Detection:
+    h, w = img.shape[:2]
+    scale = min(1.0, DETECT_MAX / max(h, w))
+    small = cv2.resize(img, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else img
+    try:
+        det, mask = _detect_color(small, scale)
+    except NoArtwork:
+        det, mask = None, None
+        bg, _ = _background(small)
+    else:
+        bg = det.background
+    weak = det is None or det.objects > 1 or det.fill < 0.85
+    if not weak and expected_mm and dpi:
+        mm = sorted(v / dpi * 25.4 for v in det.size)
+        exp = sorted(expected_mm)
+        weak = abs(mm[0] - exp[0]) > 10 or abs(mm[1] - exp[1]) > 10
+    if weak:
+        content = mask if mask is not None else np.zeros(small.shape[:2], np.uint8)
+        if mask is None:  # niets wijkt af van de klep: neem al het donkere (tekst) als inhoud
+            g = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+            content = (g < np.median(g) - 40).astype(np.uint8) * 255
+        alt = _detect_edges(small, scale, dpi, content, bg, expected_mm)
+        if alt is not None:
+            return alt
+    if det is None:
+        raise NoArtwork("Geen artwork gevonden op de scan.")
+    return det
 
 
 # ---------------------------------------------------------------- rechtzetten en bijsnijden
@@ -157,6 +309,8 @@ def straighten_and_crop(img: np.ndarray, det: Detection, angle: float | None = N
     out = rot[y0:y1, x0:x1].copy()
     # alles buiten de contour van het artwork wordt wit (afgeronde hoeken, randjes achtergrond)
     bg = np.array(fill, dtype=np.float32)
+    if det.method == "randen" and not crop:
+        return out, a  # kader ligt op de papierranden; papier en klep zijn te gelijk om op kleur te scheiden
     mask = _object_mask(out, bg, close_px=max(9, round(min(out.shape[:2]) / 40)), thr=det.threshold)
     if mask.any():
         n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
@@ -215,21 +369,37 @@ def save_tiff(img: np.ndarray, path: Path, dpi: float, icc: bytes | None, meta: 
 def process(original: Path, archive: Path, *, border_px: int = 3, background=(255, 255, 255),
             expected_mm: tuple[float, float] | None = None, override: dict | None = None,
             warn_angle: float = 5.0, max_auto_angle: float = 15.0, warn_size_mm: float = 3.0,
-            meta: dict[str, str] | None = None) -> Result:
+            meta: dict[str, str] | None = None, orient=None) -> Result:
+    """orient(img) -> 1 of 3: kiest de kwartslag als het artwork dwars op de glasplaat lag (bijv. een
+    opengeslagen booklet van 240 mm dat alleen in de lengte op een A4-glasplaat past)."""
     img, dpi, icc = load(original)
-    det = detect(img)
+    det = detect(img, dpi, expected_mm)
     angle = crop = None
     if override:
         angle = override.get("angle")
         crop = tuple(override["crop"]) if override.get("crop") else None
     out, used = straighten_and_crop(img, det, angle, crop, background)
+    quarter = None
+    if override and override.get("quarter") is not None:
+        quarter = int(override["quarter"]) % 4
+    elif expected_mm and abs(expected_mm[0] - expected_mm[1]) > 0.1 * max(expected_mm):
+        landscape_expected = expected_mm[0] > expected_mm[1]
+        if (out.shape[1] > out.shape[0]) != landscape_expected:
+            quarter = orient(out) if orient else 1
+    quarter = quarter or 0
+    if quarter:
+        out = np.ascontiguousarray(np.rot90(out, quarter))
     out = add_border(out, border_px, background)
     save_tiff(out, archive, dpi, icc, meta or {})
     h, w = out.shape[:2]
     inner = (w - 2 * border_px, h - 2 * border_px)
     mm = (round(inner[0] / dpi * 25.4, 1), round(inner[1] / dpi * 25.4, 1))
     warnings: list[str] = []
+    if dpi < 590:
+        warnings.append(f"Gescand op {dpi:.0f} dpi in plaats van 600: NAPS2-profiel controleren en opnieuw scannen")
     if not override:
+        if det.method == "randen":
+            warnings.append("Papier en klep zijn bijna even licht: kader gevonden aan de papierranden, controleren")
         if abs(used) > max_auto_angle:
             warnings.append(f"Hoek {used:+.1f}° is groter dan {max_auto_angle:.0f}°: kader controleren")
         elif abs(used) > warn_angle:
@@ -241,7 +411,7 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
             d = min(max(abs(mm[0] - ew), abs(mm[1] - eh)), max(abs(mm[0] - eh), abs(mm[1] - ew)))
             if d > warn_size_mm:
                 warnings.append(f"Formaat {mm[0]:.1f} × {mm[1]:.1f} mm wijkt af van {ew:.0f} × {eh:.0f} mm")
-    return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings)
+    return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings, quarter=quarter)
 
 
 # ---------------------------------------------------------------- Discogs
