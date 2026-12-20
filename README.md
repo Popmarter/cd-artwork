@@ -10,6 +10,10 @@ scan komt ook een Discogs-klare JPEG in de map `Discogs`.
 worden oranje gemarkeerd; je herstelt ze met Tab en een suggestie, en keurt elke scan goed met Ctrl+Enter. De app gaat
 zelf door naar de volgende scan en exporteert na de laatste goedkeuring alles naar één txt-bestand.
 
+**Deel 3, Discogs-velden.** De gecorrigeerde tekst van inlay-achterkant en ruggen komt in `<Titel> - inlay.txt`.
+De app zet de gelezen gegevens bij de juiste Discogs-velden (Barcode, Catalog#, Label Code, credits, tracklist, …);
+na controle sla je ze op als `<Titel> - Discogs-velden.txt`, met per regel `Veld: waarde`.
+
 ## Installeren
 
 Download de nieuwste `CD-Artwork-…-setup.exe` bij [Releases](../../releases). Installeer daarnaast NAPS2.

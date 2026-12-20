@@ -1,3 +1,8 @@
+**0.2.0**
+- Nieuw tabblad **3 Discogs-velden**. De gecorrigeerde tekst van de inlay-achterkant en de ruggen wordt opgeslagen als `Tekst\<Titel> - inlay.txt` (rug links, rug rechts en achterkant apart). Daarna zet de app elke gelezen waarde bij het Discogs-veld waar hij hoort: Barcode, Catalog#, Label Code, Rights Society, ℗ en ©, credits, studio's, land, tracklist en meer. Je kunt elke waarde aanpassen; met *Bron* zie je waar hij op de scan staat. *Opslaan* maakt `Tekst\<Titel> - Discogs-velden.txt` met per regel `Veld: waarde`.
+- Velden die varianten van elkaar onderscheiden, zijn gemarkeerd als zoeksleutel; die zijn bedoeld voor een volgende versie die de juiste release op Discogs zoekt.
+- Nieuw onderdeel **Rug** (los gescand, bijvoorbeeld van een digipak of slipcase); de tekst ervan telt mee.
+
 **0.1.5**
 - Opengeslagen booklets worden voor Discogs gesplitst in twee losse pagina's, op de vouw. Elke pagina krijgt een eigen witte rand van 3 px en voldoet aan de Discogs-regels (langste zijde 1600 px, kleiner dan 4 MB). Dat leest beter op een scherm. Dit staat standaard aan (Instellingen → Spreads op Discogs als losse pagina's).
 - Ook alle andere Discogs-afbeeldingen hebben nu een witte rand van precies 3 px (voorheen werd de rand mee verkleind).

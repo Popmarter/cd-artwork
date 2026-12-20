@@ -9,11 +9,12 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QMainWindow,
                                QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from cdartwork import __version__, ocr, pipeline
+from cdartwork import __version__, inlay, ocr, pipeline
 from cdartwork.config import Settings, can_write
 from cdartwork.export import all_approved, export_txt
 from cdartwork.project import DISCOGS, Project
 from cdartwork.ui.dialogs import NewReleaseDialog, SettingsDialog
+from cdartwork.ui.fields_tab import FieldsTab
 from cdartwork.ui.ocr_tab import OcrTab
 from cdartwork.ui.scan_tab import ScanTab
 from cdartwork.ui.widgets import Toast, Worker
@@ -105,9 +106,11 @@ class MainWindow(QMainWindow):
         self.welcome = Welcome(self)
         self.scan_tab = ScanTab(self)
         self.ocr_tab = OcrTab(self)
+        self.fields_tab = FieldsTab(self)
         self.stack.addWidget(self.welcome)
         self.stack.addWidget(self.scan_tab)
         self.stack.addWidget(self.ocr_tab)
+        self.stack.addWidget(self.fields_tab)
         cv.addWidget(self.stack, 1)
         self.setCentralWidget(central)
         self.toast_w = Toast(central)
@@ -142,7 +145,7 @@ class MainWindow(QMainWindow):
         sl.setContentsMargins(3, 3, 3, 3)
         sl.setSpacing(2)
         self.tabs = QButtonGroup(self)
-        for i, t in enumerate(["1  Scannen", "2  Tekst lezen"]):
+        for i, t in enumerate(["1  Scannen", "2  Tekst lezen", "3  Discogs-velden"]):
             b = QPushButton(t, objectName="tab", checkable=True)
             self.tabs.addButton(b, i + 1)
             sl.addWidget(b)
@@ -171,6 +174,8 @@ class MainWindow(QMainWindow):
             self.tabs.button(i).setChecked(True)
         if i == 2:
             self.ocr_tab.refresh(self.scan_tab.current_id())
+        elif i == 3:
+            self.fields_tab.refresh()
         elif i == 1:
             self.scan_tab.refresh()
             self.scan_tab.list.setFocus()
@@ -357,6 +362,18 @@ class MainWindow(QMainWindow):
     def after_approve(self, part):
         prj = self.prj
         self.update_status()
+        if part.kind in inlay.SOURCE_KINDS and inlay.inlay_ready(prj):
+            try:
+                out = inlay.write_inlay_text(prj)
+                self.update_status(f"{out.name} opgeslagen · de Discogs-velden staan klaar in tabblad 3")
+            except OSError as e:
+                self.toast(f"Inlay-tekst niet opgeslagen: {e}")
+        self._continue_after_approve(part)
+
+    def _continue_after_approve(self, part):
+        prj = self.prj
+        if not prj:
+            return
         order = [p for p in prj.parts if prj.state(p).status in ("ok", "check")]
         idx = order.index(part) if part in order else -1
         rest = order[idx + 1:] + order[:max(idx, 0)]
@@ -414,7 +431,9 @@ class MainWindow(QMainWindow):
             return
         scanned, approved, total = prj.counts()
         q = self.worker.pending()
-        if self.stack.currentIndex() == 2:
+        if self.stack.currentIndex() == 3:
+            self.st_right.setText(self.fields_tab.status_text())
+        elif self.stack.currentIndex() == 2:
             exp = prj.text_file().name + " ✓" if prj.exported_at and prj.text_file().exists() else "wacht op goedkeuring"
             self.st_right.setText(f"OCR: {ocr.ENGINE_NAME}   ·   Goedgekeurd: {approved} van {scanned}   ·   "
                                   f"Export: {exp}   ·   Twijfelgrens: {self.s.ocr_threshold * 100:.0f}%")
@@ -432,6 +451,9 @@ class MainWindow(QMainWindow):
             self.toast_w.move((p.width() - self.toast_w.width()) // 2, p.height() - self.toast_w.height() - 40)
 
     def closeEvent(self, e):
+        if self.fields_tab.save_timer.isActive():
+            self.fields_tab.save_timer.stop()
+            self.fields_tab.store_edits()
         if self.ocr_tab.save_timer.isActive():
             self.ocr_tab.save_timer.stop()
             self.ocr_tab.save()

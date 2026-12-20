@@ -454,6 +454,7 @@ class ScanTab(QWidget):
         menu = self.add_menu
         menu.clear()
         menu.addAction("Bookletspread (volgende pagina's)", lambda: self.add_part("spread"))
+        menu.addAction("Rug (los gescand, bv. digipak)", lambda: self.add_part("spine"))
         menu.addAction("Obi-strip", lambda: self.add_part("obi"))
         menu.addAction("Sticker", lambda: self.add_part("sticker"))
         menu.addAction("Overig", lambda: self.add_part("other"))

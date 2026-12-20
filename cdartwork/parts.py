@@ -13,9 +13,10 @@ KINDS: dict[str, tuple[str, tuple[float, float] | None, int]] = {
     "booklet_back": ("Booklet achterkant", (120.0, 120.0), 3),
     "poster": ("Poster", None, 3),
     "inlay_inside": ("Inlay binnenkant", (151.0, 118.0), 4),
-    "obi": ("Obi", None, 5),
-    "sticker": ("Sticker", None, 6),
-    "other": ("Overig", None, 7),
+    "spine": ("Rug", None, 5),  # los gescande rug, bv. van een digipak of slipcase
+    "obi": ("Obi", None, 6),
+    "sticker": ("Sticker", None, 7),
+    "other": ("Overig", None, 8),
 }
 
 BOOKLET_TYPES = {
@@ -93,7 +94,7 @@ def next_spread(parts: list[Part]) -> tuple[Part, int]:
 
 
 _ORDER = ["booklet_cover", "booklet_spread", "booklet_page", "booklet_back", "poster",
-          "inlay_back", "inlay_inside", "obi", "sticker", "other"]
+          "inlay_back", "inlay_inside", "spine", "obi", "sticker", "other"]
 
 
 def _key(p: Part) -> tuple[int, int]:
