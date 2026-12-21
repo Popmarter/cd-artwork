@@ -1,3 +1,11 @@
+**0.4.1**
+- De waarschuwing "Nog niet van alle bronnen is de tekst gelezen" op tabblad **2 Discogs-velden** is verwijderd: die
+  hoorde bij de oude goedkeuringsstap en verscheen nu storend vaak, omdat tekst lezen per pagina en op aanvraag
+  gebeurt.
+- Onder de knop **Lees tekst** staat nu een vak met de ruwe, door OCR gelezen tekst van de geselecteerde pagina.
+  Zo zie je altijd of een scan daadwerkelijk gelezen is, ook als geen van de Discogs-velden er iets in herkent
+  (bijvoorbeeld bij een grotendeels handgeschreven tracklist of een te klein/onscherp gedrukt barcodenummer).
+
 **0.4.0**
 - Tabblad **2 Tekst lezen** is verwijderd, samen met het twijfelwoorden-correctiescherm en het automatisch lezen van
   tekst na elke scan.
