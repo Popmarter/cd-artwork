@@ -18,6 +18,11 @@ het gevonden is. *Opslaan als txt* schrijft de velden naar `<Titel> - Discogs-ve
 
 Download de nieuwste `CD-Artwork-Scanner-…-setup.exe` bij [Releases](../../releases). Installeer daarnaast NAPS2.
 
+Naast de genummerde versies (`v0.3.0`, …) staat er altijd een actuele build klaar bij
+[release "latest"](../../releases/tag/latest): die wordt automatisch vernieuwd bij elke push naar `main`, dus
+ook tussen genummerde versies in is er steeds een installer om te downloaden. Dit is de nieuwste ontwikkelversie,
+niet per se even stabiel als een genummerde release.
+
 ## Het NAPS2-profiel `CDArtwork-Archief-600`
 
 Maak dit profiel één keer aan in NAPS2 (de app helpt je bij de eerste scan):
