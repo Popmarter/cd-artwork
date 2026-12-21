@@ -112,6 +112,17 @@ def test_not_approved_and_spine(prj):
     assert any(ln.section == "Rug" for ln in inlay.source_lines(prj))
 
 
+def test_price_code_py_prefix(tmp_path):
+    """"PY" (o.a. Polydor/BMG Ariola) is net zo'n prijscode-voorvoegsel als PM/PD/PL/MC/TB."""
+    from cdartwork.parts import Part
+    prj = Project.create(tmp_path, Release(artist="X", title="Y"), "single", 1, True, False)
+    spine = Part("spine", "Rug")
+    prj.insert(spine, len(prj.parts))
+    write_ocr(prj, spine, [("577311-2  PY 940", [0.1, 0.0, 0.9, 1.0], True)])
+    fields = inlay.extract(prj)
+    assert next(f for f in fields if f.name == "Price Code").value == "PY 940"
+
+
 def test_label_code_in_parentheses(tmp_path):
     """„LC" staat op sommige hoezen los tussen haakjes van het cijfer: "(LC) 5896"."""
     from cdartwork.parts import Part

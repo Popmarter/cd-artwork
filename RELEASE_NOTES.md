@@ -1,3 +1,6 @@
+**0.4.5**
+- Price Code: "PY" (o.a. Polydor/BMG Ariola) wordt nu ook herkend, naast PM/PD/PL/MC/TB.
+
 **0.4.4**
 - Discogs-token is uit Instellingen verwijderd (werd alleen gebruikt om releases op te halen
   bij "Nieuw"; werkt ook zonder token, met wat lagere rate limits bij Discogs).

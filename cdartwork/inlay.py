@@ -291,7 +291,7 @@ def extract(prj: Project, lines: list[Line] | None = None) -> list[Field]:
         m = re.search(r"\b(AAD|ADD|DDD)\b", t)
         if m:
             put("SPARS Code", m.group(1), "AAD / ADD / DDD", at(m.start()))
-        m = re.search(r"\b(P[MDL]|MC|TB)\s?(\d{3})\b", t)
+        m = re.search(r"\b(P[MDLY]|MC|TB)\s?(\d{3})\b", t)
         if m:
             put("Price Code", f"{m.group(1)} {m.group(2)}", "prijscode", at(m.start()))
         m = re.search(r"distributie|distribution|distributed by", t, re.I)
