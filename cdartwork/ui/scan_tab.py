@@ -251,10 +251,8 @@ class ScanTab(QWidget):
             lines += [f"{ok} Rechtgezet en bijgesneden, {s.border_px} px rand"]
             if self.main.discogs_map.get(p.id):
                 lines.append(f"{ok} Discogs-JPEG gemaakt")
-            if st.ocr_status in ("review", "read"):
-                lines.append(f"{ok} Tekst gelezen, nog controleren")
-            elif st.ocr_status == "approved":
-                lines.append(f"{ok} Tekst goedgekeurd")
+            if st.ocr_status == "read":
+                lines.append(f"{ok} Tekst gelezen")
         elif st.status == "error":
             lines.append(f'<span style="color:#ff6b6b">Fout: {st.error}</span>')
         self.checks.setText("<br>".join(lines))

@@ -39,7 +39,7 @@ class Release:
     discogs_id: str = ""
     ean: str = ""
     tracklist: list[str] = field(default_factory=list)
-    es_pressing: bool = False  # Spaanse persing: toont het Depósito Legal-veld in tabblad 3
+    es_pressing: bool = False  # Spaanse persing: toont het Depósito Legal-veld in tabblad 2
 
     @property
     def display(self) -> str:
@@ -67,8 +67,8 @@ class PartState:
     warnings: list[str] = field(default_factory=list)
     checked: bool = False  # waarschuwingen gezien en akkoord bevonden
     override: dict | None = None
-    ocr_status: str = "none"  # none, read, review, approved
-    approved_at: str = ""
+    ocr_status: str = "none"  # none, read
+    approved_at: str = ""  # wanneer de tekst gelezen is (voor Discogs-JPEG-metadata)
     error: str = ""
 
 
@@ -280,5 +280,5 @@ class Project:
 
     def counts(self) -> tuple[int, int, int]:
         scanned = sum(1 for p in self.parts if self.state(p).status in ("ok", "check"))
-        approved = sum(1 for p in self.parts if self.state(p).ocr_status == "approved")
-        return scanned, approved, len(self.parts)
+        read = sum(1 for p in self.parts if self.state(p).ocr_status == "read")
+        return scanned, read, len(self.parts)

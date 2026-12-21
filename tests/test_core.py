@@ -142,7 +142,7 @@ def test_normalize():
 def test_export(tmp_path):
     prj = Project.create(tmp_path, Release(artist="A", title="T", year="2003"), "single", 2, True, False)
     a, b = prj.parts[2], prj.parts[3]
-    for p, txt, st in ((a, "1. Havenlicht 3:42", "approved"), (b, "Credits “x”", "review")):
+    for p, txt, st in ((a, "1. Havenlicht 3:42", "read"), (b, "Credits “x”", "none")):
         prj.state(p).status = "ok"
         prj.state(p).ocr_status = st
         prj.ocr_file(p).write_text(json.dumps({"text": txt}), encoding="utf-8")

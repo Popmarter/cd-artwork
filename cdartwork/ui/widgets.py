@@ -192,7 +192,7 @@ class PartRow(QWidget):
         col.setSpacing(0)
         name = QLabel(label)
         sub_txt = STATUS_TEXT.get(status, status)
-        if ocr_status == "approved":
+        if ocr_status == "read":
             sub_txt += " · tekst ✓"
         sub = QLabel(sub_txt)
         sub.setProperty("muted", True)

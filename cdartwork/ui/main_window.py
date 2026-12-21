@@ -4,18 +4,17 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QMainWindow,
                                QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from cdartwork import __version__, inlay, ocr, pipeline
+from cdartwork import __version__, pipeline
 from cdartwork.config import Settings, can_write
-from cdartwork.export import all_approved, export_txt
+from cdartwork.export import all_read, export_txt
 from cdartwork.project import DISCOGS, Project
 from cdartwork.ui.dialogs import NewReleaseDialog, SettingsDialog
 from cdartwork.ui.fields_tab import FieldsTab
-from cdartwork.ui.ocr_tab import OcrTab
 from cdartwork.ui.scan_tab import ScanTab
 from cdartwork.ui.widgets import Toast, Worker
 
@@ -88,7 +87,6 @@ class MainWindow(QMainWindow):
         self.discogs_map: dict[str, list[dict]] = {}
         self.pending: dict[str, int] = {}
         self.last_delete: dict | None = None
-        self.corpus = ocr.load_corpus()
         self.setWindowTitle("CD-Artwork-Scanner")
         self.resize(1360, 860)
 
@@ -105,11 +103,9 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.welcome = Welcome(self)
         self.scan_tab = ScanTab(self)
-        self.ocr_tab = OcrTab(self)
         self.fields_tab = FieldsTab(self)
         self.stack.addWidget(self.welcome)
         self.stack.addWidget(self.scan_tab)
-        self.stack.addWidget(self.ocr_tab)
         self.stack.addWidget(self.fields_tab)
         cv.addWidget(self.stack, 1)
         self.setCentralWidget(central)
@@ -145,7 +141,7 @@ class MainWindow(QMainWindow):
         sl.setContentsMargins(3, 3, 3, 3)
         sl.setSpacing(2)
         self.tabs = QButtonGroup(self)
-        for i, t in enumerate(["1  Scannen", "2  Tekst lezen", "3  Discogs-velden"]):
+        for i, t in enumerate(["1  Scannen", "2  Discogs-velden"]):
             b = QPushButton(t, objectName="tab", checkable=True)
             self.tabs.addButton(b, i + 1)
             sl.addWidget(b)
@@ -173,8 +169,6 @@ class MainWindow(QMainWindow):
         if i:
             self.tabs.button(i).setChecked(True)
         if i == 2:
-            self.ocr_tab.refresh(self.scan_tab.current_id())
-        elif i == 3:
             self.fields_tab.refresh()
         elif i == 1:
             self.scan_tab.refresh()
@@ -252,8 +246,6 @@ class MainWindow(QMainWindow):
             if st.status in ("ok", "check") and not self.prj.archive(p).exists() and self.prj.original(p).exists():
                 st.status = "processing"
                 self.enqueue_process(p)
-            elif st.status in ("ok", "check") and st.ocr_status == "none":
-                self.enqueue_ocr(p)
         self.enqueue_discogs()
         self.set_tab(1)
 
@@ -301,9 +293,8 @@ class MainWindow(QMainWindow):
                     arch = prj.archive(part)
                     self.worker.submit("barcode", part.id, lambda: pipeline.detect_barcode(arch))
                     self._track(part.id, 1)
-                if getattr(self, "_reread", {}).get(part.id, True) or st.ocr_status == "none":
+                if getattr(self, "_reread", {}).get(part.id, True):
                     st.ocr_status = "none"
-                    self.enqueue_ocr(part)
                 self.enqueue_discogs()
             prj.save()
         elif kind == "ocr" and part:
@@ -311,10 +302,7 @@ class MainWindow(QMainWindow):
                 self.toast(f"Tekst lezen mislukt voor {part.label}: {err}")
             prj.save()
             if self.stack.currentIndex() == 2:
-                if pid == self.ocr_tab.part_id:
-                    self.ocr_tab.show_part(pid, force=True)
-                else:
-                    self.ocr_tab.refresh()
+                self.fields_tab.on_ocr_done(pid)
         elif kind == "discogs":
             if err:
                 self.toast(f"Discogs-map: {err}")
@@ -358,46 +346,15 @@ class MainWindow(QMainWindow):
     def parts_changed_light(self):
         self.update_status()
 
-    # ------------------------------------------------------------ goedkeuren en exporteren
-    def after_approve(self, part):
-        prj = self.prj
-        self.update_status()
-        if part.kind in inlay.SOURCE_KINDS and inlay.inlay_ready(prj):
-            try:
-                out = inlay.write_inlay_text(prj)
-                self.update_status(f"{out.name} opgeslagen · de Discogs-velden staan klaar in tabblad 3")
-            except OSError as e:
-                self.toast(f"Inlay-tekst niet opgeslagen: {e}")
-        self._continue_after_approve(part)
-
-    def _continue_after_approve(self, part):
-        prj = self.prj
-        if not prj:
-            return
-        order = [p for p in prj.parts if prj.state(p).status in ("ok", "check")]
-        idx = order.index(part) if part in order else -1
-        rest = order[idx + 1:] + order[:max(idx, 0)]
-        nxt = next((p for p in rest if prj.state(p).ocr_status != "approved"), None)
-        if nxt and self.s.auto_advance:
-            self.toast(f"Goedgekeurd · door naar {nxt.label}")
-            QTimer.singleShot(500, lambda: self.ocr_tab.select_part(nxt.id))
-            return
-        if not nxt and all_approved(prj) and self.s.auto_export:
-            out = export_txt(prj)
-            self.toast(f"Alles goedgekeurd · {out.name} opgeslagen in Tekst", "Map openen",
-                       lambda: os.startfile(out.parent))
-            self.update_status()
-            return
-        self.toast("Goedgekeurd")
-
+    # ------------------------------------------------------------ exporteren
     def export(self):
         if not self.prj:
             return
-        if not all_approved(self.prj):
+        if not all_read(self.prj):
             box = QMessageBox(self)
             box.setWindowTitle("Exporteren")
-            box.setText("Nog niet alle tekst is goedgekeurd.")
-            box.setInformativeText("Toch exporteren? Elke niet-goedgekeurde scan krijgt de markering [NIET GECONTROLEERD].")
+            box.setText("Nog niet van alle scans is de tekst gelezen.")
+            box.setInformativeText("Toch exporteren? Elke scan zonder gelezen tekst krijgt de markering [NIET GECONTROLEERD].")
             yes = box.addButton("Toch exporteren", QMessageBox.AcceptRole)
             box.addButton("Annuleren", QMessageBox.RejectRole)
             box.exec()
@@ -429,14 +386,10 @@ class MainWindow(QMainWindow):
         if not prj:
             self.st_right.setText(f"versie {__version__}")
             return
-        scanned, approved, total = prj.counts()
+        scanned, _, total = prj.counts()
         q = self.worker.pending()
-        if self.stack.currentIndex() == 3:
+        if self.stack.currentIndex() == 2:
             self.st_right.setText(self.fields_tab.status_text())
-        elif self.stack.currentIndex() == 2:
-            exp = prj.text_file().name + " ✓" if prj.exported_at and prj.text_file().exists() else "wacht op goedkeuring"
-            self.st_right.setText(f"OCR: {ocr.ENGINE_NAME}   ·   Goedgekeurd: {approved} van {scanned}   ·   "
-                                  f"Export: {exp}   ·   Twijfelgrens: {self.s.ocr_threshold * 100:.0f}%")
         else:
             prof = self.s.naps2_profile if self.s.naps2_use_profile else "vaste instellingen"
             self.st_right.setText(f"NAPS2: {prof}   ·   Wachtrij: {q}   ·   Gescand: {scanned} van {total}   ·   "
@@ -454,9 +407,6 @@ class MainWindow(QMainWindow):
         if self.fields_tab.save_timer.isActive():
             self.fields_tab.save_timer.stop()
             self.fields_tab.store_edits()
-        if self.ocr_tab.save_timer.isActive():
-            self.ocr_tab.save_timer.stop()
-            self.ocr_tab.save()
         if self.prj:
             self.prj.save()
         self.worker.stop()

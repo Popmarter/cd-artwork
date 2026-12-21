@@ -80,12 +80,12 @@ def sources(prj: Project) -> list:
     return [p for p in prj.parts if p.kind in SOURCE_KINDS and prj.state(p).status in ("ok", "check")]
 
 
-def source_lines(prj: Project, approved_only: bool = False) -> list[Line]:
-    """Regels in leesvolgorde, met de gecorrigeerde tekst uit tabblad 2."""
+def source_lines(prj: Project, read_only: bool = False) -> list[Line]:
+    """Regels in leesvolgorde, met de tekst zoals gelezen via Lees tekst."""
     out: list[Line] = []
     for p in sources(prj):
         st = prj.state(p)
-        if approved_only and st.ocr_status != "approved":
+        if read_only and st.ocr_status != "read":
             continue
         data = read_ocr(prj.ocr_file(p))
         if not data:
@@ -149,15 +149,15 @@ def _head(prj: Project, kind: str, source: str) -> list[str]:
 
 def inlay_ready(prj: Project) -> bool:
     src = sources(prj)
-    return bool(src) and all(prj.state(p).ocr_status == "approved" for p in src)
+    return bool(src) and all(prj.state(p).ocr_status == "read" for p in src)
 
 
 def build_inlay_text(prj: Project) -> str:
     src = sources(prj)
     names = ", ".join(f"{prj.state(p).base}.tif" for p in src)
     out = _head(prj, "inlay-tekst", names or "-")
-    out.append("Gelezen : PaddleOCR, gecorrigeerd en goedgekeurd in tabblad 2")
-    lines = source_lines(prj, approved_only=True)
+    out.append("Gelezen : PaddleOCR")
+    lines = source_lines(prj, read_only=True)
     for p in src:
         if p.kind == "inlay_back":
             secs = ["Rug links", "Rug rechts", "Achterkant"]

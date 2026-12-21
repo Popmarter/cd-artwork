@@ -1,3 +1,13 @@
+**0.4.0**
+- Tabblad **2 Tekst lezen** is verwijderd, samen met het twijfelwoorden-correctiescherm en het automatisch lezen van
+  tekst na elke scan.
+- In tabblad **2 Discogs-velden** (voorheen tabblad 3) selecteer je nu een gescande pagina en klik je op **Lees
+  tekst**: de app leest alleen die pagina met OCR en vult de Discogs-velden ermee. Kloppen de waarden niet, pas ze
+  dan aan in het vak; *Opslaan als txt* schrijft daarna de Discogs-velden.txt.
+- De instellingen "Na goedkeuren automatisch door" en "automatisch exporteren" zijn vervallen, omdat de
+  goedkeuringsstap per scan niet meer bestaat.
+- De knop "Variant zoeken op Discogs · volgende fase" is verwijderd: die functie komt er niet.
+
 **0.3.0**
 - De app heet voortaan **CD-Artwork-Scanner**.
 - Tabblad **3 Discogs-velden** sterk vereenvoudigd: het draait nu uitsluitend om de velden die je nodig hebt om de

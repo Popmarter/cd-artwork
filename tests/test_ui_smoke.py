@@ -1,4 +1,4 @@
-"""Doorloopt de app zonder scherm: release maken, scan verwerken, tekst goedkeuren, automatisch exporteren."""
+"""Doorloopt de app zonder scherm: release maken, scan verwerken, tekst lezen en velden opslaan."""
 import os
 import shutil
 import time
@@ -11,6 +11,7 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from cdartwork import inlay  # noqa: E402
 from cdartwork.config import Settings  # noqa: E402
 from cdartwork.project import Release  # noqa: E402
 from tests.test_core import make_scan  # noqa: E402
@@ -51,7 +52,8 @@ def test_full_flow(tmp_path, monkeypatch):
     assert wait(app, lambda: not w.pending and w.worker.pending() == 0 and len(w.discogs_map) == 2)
     for p in prj.parts[:2]:
         assert prj.state(p).status in ("ok", "check")
-        assert prj.archive(p).exists() and prj.ocr_file(p).exists()
+        assert prj.archive(p).exists()
+        assert prj.state(p).ocr_status == "none"  # tekst wordt pas op aanvraag gelezen
     assert len(list((prj.folder / "Discogs").glob("*.jpg"))) == 2
     w.scan_tab.list.setCurrentRow(0)
     w.scan_tab.grab().save(str(tmp_path / "scan.png"))
@@ -63,19 +65,25 @@ def test_full_flow(tmp_path, monkeypatch):
     w.scan_tab.accept_btn.click()
     assert st0.status == "ok" and st0.checked and w.scan_tab.accept_btn.isHidden()
     assert "(akkoord)" in w.scan_tab.checks.text()
-    # deel 2: goedkeuren, automatisch door, automatisch exporteren
+    # tabblad 2: per bron op aanvraag de tekst lezen, velden opslaan
     w.set_tab(2)
     app.processEvents()
-    first = w.ocr_tab.part_id
-    assert first == prj.parts[0].id
-    w.ocr_tab.toggle_approve()
-    assert wait(app, lambda: w.ocr_tab.part_id == prj.parts[1].id, 5)
-    w.ocr_tab.grab().save(str(tmp_path / "ocr.png"))
+    tab = w.fields_tab
+    assert tab.src_list.count() == 2
+    for i in range(tab.src_list.count()):
+        tab.src_list.setCurrentRow(i)
+        tab.read_selected()
+        assert wait(app, lambda: not w.pending, 5)
+    tab.grab().save(str(tmp_path / "fields.png"))
     out = os.environ.get("CDAW_SHOTS")
     if out:
-        for f in ("scan.png", "ocr.png"):
+        for f in ("scan.png", "fields.png"):
             shutil.copy(tmp_path / f, os.path.join(out, f))
-    w.ocr_tab.toggle_approve()
+    assert all(prj.state(p).ocr_status == "read" for p in prj.parts[:2])
+    tab.save()
+    assert inlay.fields_txt_path(prj).exists()
+    # alle gescande bronnen gelezen: volledige export kan zonder waarschuwing
+    w.export()
     assert wait(app, lambda: prj.text_file().exists(), 5)
     txt = prj.text_file().read_text(encoding="utf-8")
     assert "== Booklet voorkant ==" in txt and "Havenlicht" in txt and "NIET GECONTROLEERD" not in txt

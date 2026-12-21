@@ -34,7 +34,7 @@ def write_ocr(prj, part, lines, approved=True):
     p.write_text(json.dumps({"text": text, "lines": out, "doubts": []}), encoding="utf-8")
     st = prj.state(part)
     st.status = "ok"
-    st.ocr_status = "approved" if approved else "review"
+    st.ocr_status = "read" if approved else "none"
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ def test_fields_tab_ui(prj, tmp_path, monkeypatch):
     from cdartwork.ui.main_window import MainWindow
     w = MainWindow()
     w.load_project(prj.folder, prj)
-    w.set_tab(3)
+    w.set_tab(2)
     app.processEvents()
     tab = w.fields_tab
     assert tab.edits["Barcode"].text() == "8712345678906"

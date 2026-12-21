@@ -6,7 +6,7 @@ from pathlib import Path
 from cdartwork import imaging, ocr
 from cdartwork.config import Settings
 from cdartwork.parts import Part
-from cdartwork.project import DISCOGS, Project, set_readonly, sha256
+from cdartwork.project import DISCOGS, Project, now, set_readonly, sha256
 
 
 def meta_for(prj: Project, part: Part) -> dict[str, str]:
@@ -59,8 +59,10 @@ def detect_barcode(path: Path) -> str:
 def read_text(prj: Project, part: Part, s: Settings) -> dict:
     data = ocr.read(prj.archive(part), s.ocr_threshold)
     ocr.save(data, prj.ocr_file(part))
-    prj.state(part).ocr_status = "review"
-    prj.add_log(f"Tekst gelezen: {part.label}, {len(data['doubts'])} twijfels")
+    st = prj.state(part)
+    st.ocr_status = "read"
+    st.approved_at = now()
+    prj.add_log(f"Tekst gelezen: {part.label}")
     return data
 
 

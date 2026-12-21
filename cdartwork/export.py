@@ -1,4 +1,4 @@
-"""Export van alle (goedgekeurde) tekst naar één txt-bestand."""
+"""Export van alle gelezen tekst naar één txt-bestand."""
 from __future__ import annotations
 
 import json
@@ -36,15 +36,15 @@ def build_text(prj: Project) -> str:
         if not text:
             continue
         title = f"== {p.label} =="
-        if st.ocr_status != "approved":
+        if st.ocr_status != "read":
             title += f" {UNCHECKED}"
         blocks.append(f"{title}\n{text}")
     return "\n\n".join(blocks).replace("–", "-") + "\n"
 
 
-def all_approved(prj: Project) -> bool:
+def all_read(prj: Project) -> bool:
     relevant = [p for p in prj.parts if prj.state(p).status in ("ok", "check")]
-    return bool(relevant) and all(prj.state(p).ocr_status == "approved" for p in relevant)
+    return bool(relevant) and all(prj.state(p).ocr_status == "read" for p in relevant)
 
 
 def export_txt(prj: Project) -> Path:

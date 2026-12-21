@@ -1,4 +1,4 @@
-"""Tabblad 3: de Discogs-identificatievelden die uit de inlay, rug, sticker of booklet gelezen zijn."""
+"""Tabblad 2: de Discogs-identificatievelden die uit de inlay, rug, sticker of booklet gelezen zijn."""
 from __future__ import annotations
 
 import os
@@ -40,14 +40,19 @@ class FieldsTab(QWidget):
         sl.setSpacing(10)
         sl.addWidget(QLabel("Gescande pagina's", objectName="h1"))
         hint = QLabel("Blader door alle gescande onderdelen (inlay, rug, sticker, booklet) op zoek naar codes. "
+                      "Selecteer een pagina en klik op Lees tekst om de Discogs-velden ermee te (laten) vullen. "
                       "Klik bij een veld op Bron om direct naar de juiste pagina en plek te springen.")
         hint.setWordWrap(True)
         hint.setProperty("muted", True)
         sl.addWidget(hint)
         self.src_list = QListWidget()
         self.src_list.setMaximumHeight(140)
-        self.src_list.currentRowChanged.connect(lambda _r: self.show_source())
+        self.src_list.currentRowChanged.connect(lambda _r: self._on_source_selected())
         sl.addWidget(self.src_list)
+        self.read_btn = QPushButton("Lees tekst")
+        self.read_btn.setToolTip("Leest de geselecteerde pagina met OCR en vult de Discogs-velden ermee")
+        self.read_btn.clicked.connect(self.read_selected)
+        sl.addWidget(self.read_btn)
         self.view = ImageView()
         self.view.setMinimumHeight(440)
         sl.addWidget(self.view, 1)
@@ -66,9 +71,6 @@ class FieldsTab(QWidget):
         row.addWidget(self.open_inlay)
         row.addWidget(self.open_fields)
         sl.addLayout(row)
-        self.variant_btn = QPushButton("Variant zoeken op Discogs · volgende fase")
-        self.variant_btn.setEnabled(False)
-        sl.addWidget(self.variant_btn)
         root.addWidget(side)
 
         # ---- rechts: de velden
@@ -90,24 +92,33 @@ class FieldsTab(QWidget):
         return self.main.prj
 
     # ------------------------------------------------------------ opbouwen
-    def refresh(self):
+    def _current_source_id(self) -> str | None:
+        it = self.src_list.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def refresh(self, keep: str | None = None):
         if self.save_timer.isActive():
             self.save_timer.stop()
             self.store_edits()
         prj = self.prj
+        keep = keep if keep is not None else self._current_source_id()
         self.src_list.blockSignals(True)
         self.src_list.clear()
         srcs = inlay.sources(prj) if prj else []
-        for p in srcs:
+        sel = 0
+        for i, p in enumerate(srcs):
             st = prj.state(p)
-            ok = st.ocr_status == "approved"
-            it = QListWidgetItem(f"{'✓' if ok else '…'}  {p.label}" + ("" if ok else "  · tekst nog niet goedgekeurd"))
+            ok = st.ocr_status == "read"
+            it = QListWidgetItem(f"{'✓' if ok else '…'}  {p.label}" + ("" if ok else "  · tekst nog niet gelezen"))
             it.setData(Qt.UserRole, p.id)
             self.src_list.addItem(it)
+            if p.id == keep:
+                sel = i
         self.src_list.blockSignals(False)
         if srcs:
-            self.src_list.setCurrentRow(0)
+            self.src_list.setCurrentRow(sel)
         self.show_source()
+        self._update_read_btn()
 
         content = QWidget()
         lay = QVBoxLayout(content)
@@ -118,8 +129,8 @@ class FieldsTab(QWidget):
         lay.addWidget(title)
         self.edits = {}
         if not srcs:
-            msg = QLabel("Nog geen bron. Scan de inlay, rug, sticker of booklet in tabblad 1 en keur de tekst goed "
-                         "in tabblad 2. Daarna zet de app hier de gelezen codes bij het juiste Discogs-veld.")
+            msg = QLabel("Nog geen bron. Scan de inlay, rug, sticker of booklet in tabblad 1. Selecteer hier een "
+                         "pagina en klik op Lees tekst: de app zet de gelezen codes dan bij het juiste Discogs-veld.")
             msg.setWordWrap(True)
             msg.setProperty("muted", True)
             lay.addWidget(msg)
@@ -130,14 +141,14 @@ class FieldsTab(QWidget):
             return
         intro = QLabel("De app zet elke gevonden code bij het Discogs-veld waar hij hoort; niets komt van Discogs. "
                        "Klopt iets niet, typ het dan in het vak. Lege vakken komen niet in de txt. "
-                       "Velden met <span style='" + KEY_STYLE + "'>sleutel</span> onderscheiden varianten en zijn "
-                       "straks de basis om de juiste release op Discogs te vinden.")
+                       "Velden met <span style='" + KEY_STYLE + "'>sleutel</span> onderscheiden varianten van "
+                       "deze release.")
         intro.setTextFormat(Qt.RichText)
         intro.setWordWrap(True)
         intro.setProperty("muted", True)
         lay.addWidget(intro)
         if not inlay.inlay_ready(prj):
-            warn = QLabel("! Nog niet alle bronnen zijn goedgekeurd in tabblad 2: de velden kunnen nog veranderen.")
+            warn = QLabel("! Nog niet van alle bronnen is de tekst gelezen: de velden kunnen nog veranderen.")
             warn.setStyleSheet("color:#f0a400;")
             lay.addWidget(warn)
 
@@ -220,6 +231,34 @@ class FieldsTab(QWidget):
         img = load_image(prj.archive(p))
         self.view.set_image(img, "" if img else "Scan wordt verwerkt…")
         self.view.set_boxes([(bbox, HL)] if bbox else [])
+
+    def _on_source_selected(self):
+        self.show_source()
+        self._update_read_btn()
+
+    # ------------------------------------------------------------ tekst lezen
+    def _update_read_btn(self):
+        prj = self.prj
+        pid = self._current_source_id()
+        busy = bool(prj and pid and self.main.is_pending(pid))
+        self.read_btn.setEnabled(bool(prj and pid) and not busy)
+        self.read_btn.setText("Tekst wordt gelezen…" if busy else "Lees tekst")
+
+    def read_selected(self):
+        prj = self.prj
+        pid = self._current_source_id()
+        part = prj.part_by_id(pid) if prj and pid else None
+        if not part:
+            return
+        if self.main.is_pending(pid):
+            self.main.toast("Deze pagina wordt al gelezen")
+            return
+        self.main.enqueue_ocr(part)
+        self._update_read_btn()
+        self.main.toast(f"Tekst lezen: {part.label}…")
+
+    def on_ocr_done(self, pid: str):
+        self.refresh(keep=self._current_source_id())
 
     # ------------------------------------------------------------ bewaren
     def _visible_fields(self) -> list[inlay.Field]:

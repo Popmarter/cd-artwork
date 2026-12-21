@@ -63,8 +63,6 @@ class Settings:
     discogs_min_width: int = 150
     discogs_split: bool = True  # spreads als losse pagina's, elk met eigen witte rand
     ocr_threshold: float = 0.85
-    auto_advance: bool = True
-    auto_export: bool = True
     max_auto_angle: float = 15.0
     warn_angle: float = 5.0
     warn_size_mm: float = 3.0

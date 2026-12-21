@@ -6,17 +6,13 @@ Windows-app om het artwork van cd's archiefwaardig te scannen en de tekst erop t
 scan daarna automatisch recht, snijdt hem bij, maakt alles buiten het artwork wit en zet er een witte rand van 3 px
 omheen. Van elke scan komt ook een Discogs-klare JPEG in de map `Discogs`.
 
-**Deel 2, tekst lezen.** PaddleOCR PP-OCRv6 (via RapidOCR, volledig offline) leest alle tekst. Woorden waarover de
-herkenning twijfelt, worden oranje gemarkeerd; je herstelt ze met Tab en een suggestie, en keurt elke scan goed met
-Ctrl+Enter. De app gaat zelf door naar de volgende scan en exporteert na de laatste goedkeuring alles naar één
-txt-bestand.
-
-**Deel 3, Discogs-velden.** Gericht op wat je nodig hebt om de juiste releaseversie op Discogs te identificeren:
+**Deel 2, Discogs-velden.** Gericht op wat je nodig hebt om de juiste releaseversie op Discogs te identificeren:
 Barcode, Label Code, Rights Society, SPARS Code, Price Code, Distribution Code en (bij een Spaanse persing)
-Depósito Legal. Links blader je door alle gescande pagina's (inlay, rug, sticker, booklet); elk gevonden veld toont
-met *Bron* waar het gevonden is. De gecorrigeerde tekst komt in `<Titel> - inlay.txt`; na controle sla je de velden
-op als `<Titel> - Discogs-velden.txt` — eerst de lijst `Veld: waarde`, dan een korte Engelse tekst die zegt op welk
-onderdeel van het artwork elke code te vinden is.
+Depósito Legal. Links blader je door alle gescande pagina's (inlay, rug, sticker, booklet); selecteer een pagina en
+klik op **Lees tekst** om die pagina met PaddleOCR PP-OCRv6 (via RapidOCR, volledig offline) te laten lezen en de
+velden ermee te vullen. Klopt een waarde niet, pas hem dan aan in het vak; elk gevonden veld toont met *Bron* waar
+het gevonden is. *Opslaan als txt* schrijft de velden naar `<Titel> - Discogs-velden.txt` — eerst de lijst
+`Veld: waarde`, dan een korte Engelse tekst die zegt op welk onderdeel van het artwork elke code te vinden is.
 
 ## Installeren
 
