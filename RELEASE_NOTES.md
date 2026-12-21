@@ -1,3 +1,8 @@
+**0.4.3**
+- Bugfix: de Label Code werd gemist als "LC" los tussen haakjes van het cijfer staat, zoals
+  "(LC) 5896" — dat komt op nogal wat hoezen voor. "LC" wordt nu ook herkend met haakjes,
+  dubbele punt of streepjes ertussen.
+
 **0.4.2**
 - Bugfix: een streepjescode werd gemist als OCR de kleine markeringen tussen de cijfergroepen
   (bijvoorbeeld "5 099920 467227") als aanhalingsteken of apostrof las in plaats van een spatie.

@@ -281,7 +281,8 @@ def extract(prj: Project, lines: list[Line] | None = None) -> list[Field]:
             if hit:
                 digits, pos = hit
                 put("Barcode", digits, "cijfers onder de streepjescode", at(pos))
-        m = re.search(r"\bLC[\s-]*(\d{4,5})\b", t)
+        # "LC" staat vaak tussen haakjes gedrukt, los van het cijfer erachter: "(LC) 5896".
+        m = re.search(r"\bLC[\s()\[\]:.,-]*(\d{4,5})\b", t)
         if m:
             put("Label Code", f"LC {m.group(1)}", "„LC” + 4–5 cijfers", at(m.start()))
         m = re.search(r"\b(?:" + "|".join(r for r in RIGHTS if r != "IFPI") + r")\b(?:\s*/\s*[A-Z]{2,8}\b)*", t)

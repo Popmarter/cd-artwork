@@ -112,6 +112,17 @@ def test_not_approved_and_spine(prj):
     assert any(ln.section == "Rug" for ln in inlay.source_lines(prj))
 
 
+def test_label_code_in_parentheses(tmp_path):
+    """„LC" staat op sommige hoezen los tussen haakjes van het cijfer: "(LC) 5896"."""
+    from cdartwork.parts import Part
+    prj = Project.create(tmp_path, Release(artist="Joan Baez", title="Ring Them Bells"), "single", 1, True, False)
+    spine = Part("spine", "Rug")
+    prj.insert(spine, len(prj.parts))
+    write_ocr(prj, spine, [("(LC) 5896 STEREO DDD", [0.1, 0.0, 0.9, 1.0], True)])
+    fields = inlay.extract(prj)
+    assert next(f for f in fields if f.name == "Label Code").value == "LC 5896"
+
+
 def test_barcode_with_ocr_noise_between_digit_groups(tmp_path):
     """OCR leest de kleine markeringen tussen cijfergroepen van een streepjescode soms als
     aanhalingstekens: 5099920467227 (kloppend EAN-13) mag dan niet verloren gaan, ook niet
