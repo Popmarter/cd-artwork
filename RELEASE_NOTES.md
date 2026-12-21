@@ -1,3 +1,10 @@
+**0.4.4**
+- Discogs-token is uit Instellingen verwijderd (werd alleen gebruikt om releases op te halen
+  bij "Nieuw"; werkt ook zonder token, met wat lagere rate limits bij Discogs).
+- Tabblad **1 Scannen**: de knop heet nu steeds "Scan F5" (niet meer "Volgende scannen"), en de
+  losse knop "Volgende →" is weg (pijltje-rechts werkt nog gewoon als sneltoets).
+- De knop **Exporteren** in de bovenbalk is verwijderd (Ctrl+E werkt nog gewoon).
+
 **0.4.3**
 - Bugfix: de Label Code werd gemist als "LC" los tussen haakjes van het cijfer staat, zoals
   "(LC) 5896" — dat komt op nogal wat hoezen voor. "LC" wordt nu ook herkend met haakjes,

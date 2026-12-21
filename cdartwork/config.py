@@ -66,7 +66,6 @@ class Settings:
     max_auto_angle: float = 15.0
     warn_angle: float = 5.0
     warn_size_mm: float = 3.0
-    discogs_token: str = ""
     recent: list[str] = field(default_factory=list)
 
     @classmethod

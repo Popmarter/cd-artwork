@@ -78,7 +78,7 @@ class NewReleaseDialog(QDialog):
     def fetch(self):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            r = fetch_release(self.discogs.text(), self.settings.discogs_token)
+            r = fetch_release(self.discogs.text())
         except Exception as e:  # noqa: BLE001
             QApplication.restoreOverrideCursor()
             self.info.setText(f"Ophalen mislukt: {e}")
@@ -125,7 +125,6 @@ class SettingsDialog(QDialog):
         self.split = QCheckBox("Spreads op Discogs als losse pagina's")
         self.split.setChecked(s.discogs_split)
         self.thr = QSpinBox(minimum=50, maximum=99, value=round(s.ocr_threshold * 100), suffix=" %")
-        self.token = QLineEdit(s.discogs_token, echoMode=QLineEdit.Password, placeholderText="optioneel")
         form.addRow("Archiefmap", self.root[0])
         form.addRow("NAPS2.Console.exe", self.console[0])
         form.addRow("NAPS2-profiel", self.profile)
@@ -136,7 +135,6 @@ class SettingsDialog(QDialog):
         form.addRow("Discogs: maximaal", self.maxmb)
         form.addRow("", self.split)
         form.addRow("OCR-twijfelgrens", self.thr)
-        form.addRow("Discogs-token", self.token)
         lay.addLayout(form)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.save)
@@ -183,7 +181,6 @@ class SettingsDialog(QDialog):
         s.discogs_max_bytes = int(self.maxmb.value() * 1_000_000)
         s.discogs_split = self.split.isChecked()
         s.ocr_threshold = self.thr.value() / 100
-        s.discogs_token = self.token.text().strip()
         s.save()
         self.accept()
 

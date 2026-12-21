@@ -122,17 +122,12 @@ class ScanTab(QWidget):
         self.import_btn.setToolTip("Een eerder gemaakt bestand via NAPS2 als origineel opslaan")
         self.import_btn.clicked.connect(self.import_file)
         il.addWidget(self.import_btn)
-        self.scan_btn = QPushButton("Scannen   F5", objectName="primary")
+        self.scan_btn = QPushButton("Scan   F5", objectName="primary")
         self.scan_btn.clicked.connect(self.scan)
         il.addWidget(self.scan_btn)
-        row = QHBoxLayout()
         self.rescan_btn = QPushButton("Opnieuw  R")
         self.rescan_btn.clicked.connect(self.rescan)
-        nxt = QPushButton("Volgende  →")
-        nxt.clicked.connect(lambda: self.select(self.list.currentRow() + 1))
-        row.addWidget(self.rescan_btn)
-        row.addWidget(nxt)
-        il.addLayout(row)
+        il.addWidget(self.rescan_btn)
         root.addWidget(insp)
 
         # sneltoetsen, alleen actief in dit tabblad
@@ -214,7 +209,7 @@ class ScanTab(QWidget):
         prj, st, s = self.prj, self.prj.state(p), self.main.s
         self.pname.setText(p.label)
         busy = st.status in ("scanning", "processing")
-        self.scan_btn.setText("Bezig…" if busy else ("Volgende scannen   F5" if st.status in ("ok", "check") else "Scannen   F5"))
+        self.scan_btn.setText("Bezig…" if busy else "Scan   F5")
         self.scan_btn.setEnabled(self.proc is None)
         self.rescan_btn.setEnabled(self.proc is None and st.status in ("ok", "check", "error"))
         self.crop_btn.setEnabled(st.status in ("ok", "check") and prj.original(p).exists())

@@ -149,13 +149,12 @@ class MainWindow(QMainWindow):
         lay.addWidget(seg)
         for text, fn, tip in (("Nieuw", self.new_release, "Ctrl+N"), ("Openen", self.open_release, "Ctrl+O"),
                               ("Map", self.open_folder, "Releasemap openen in Verkenner"),
-                              ("Exporteren", self.export, "Tekst exporteren naar txt (Ctrl+E)"),
                               ("Instellingen", self.settings, "")):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(fn)
             lay.addWidget(b)
-            if text in ("Map", "Exporteren"):
+            if text == "Map":
                 b.setEnabled(False)
                 setattr(self, f"btn_{text.lower()}", b)
         return bar
@@ -239,7 +238,6 @@ class MainWindow(QMainWindow):
         r = self.prj.release
         self.rel_label.setText(f"<b style='color:white'>{r.display}</b>  ·  {r.year}  ·  {r.label} {r.catno}".strip(" ·"))
         self.btn_map.setEnabled(True)
-        self.btn_exporteren.setEnabled(True)
         # ontbrekende afgeleiden aanvullen (bijvoorbeeld na een crash)
         for p in self.prj.parts:
             st = self.prj.state(p)
