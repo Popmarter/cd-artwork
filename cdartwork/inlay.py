@@ -202,6 +202,45 @@ def _ean_ok(digits: str) -> bool:
     return (10 - s % 10) % 10 == d[12]
 
 
+# EAN/UPC-streepjescodes worden onder de balkjes meestal gedrukt als "d dddddd dddddd"
+# (1 + 6 + 6 cijfers, met een kleine markering tussen de groepen). OCR leest die markering
+# soms als spatie, soms als aanhalingsteken of apostrof: beide tellen hier mee als scheiding
+# tussen cijfergroepen, zolang het er niet meer dan twee op een rij zijn (dan is het geen
+# streepjescode meer, maar bijvoorbeeld een los woord ertussen).
+_BARCODE_NOISE = " \u00b4'\"\u2018\u2019\u201c\u201d"
+
+
+def _barcode_in(t: str) -> tuple[str, int] | None:
+    """Zoekt een EAN/UPC-reeks (8/12/13 cijfers, kloppend controlecijfer) in doorlopende
+    tekst. Geeft de cijfers en de positie van het eerste cijfer terug, of None."""
+    groups: list[list[tuple[int, str]]] = []
+    cur: list[tuple[int, str]] = []
+    gap = 0
+    for i, ch in enumerate(t):
+        if ch.isdigit():
+            cur.append((i, ch))
+            gap = 0
+        elif ch in _BARCODE_NOISE and cur:
+            gap += 1
+            if gap > 2:
+                groups.append(cur)
+                cur, gap = [], 0
+        else:
+            if cur:
+                groups.append(cur)
+            cur, gap = [], 0
+    if cur:
+        groups.append(cur)
+    for grp in groups:
+        digits = "".join(c for _, c in grp)
+        for n in (13, 12, 8):
+            for start in range(len(digits) - n + 1):
+                cand = digits[start:start + n]
+                if _ean_ok(cand):
+                    return cand, grp[start][0]
+    return None
+
+
 def extract(prj: Project, lines: list[Line] | None = None) -> list[Field]:
     """Herkent de Discogs-identificatievelden in de regels van inlay, ruggen, sticker en booklet."""
     if lines is None:
@@ -238,11 +277,10 @@ def extract(prj: Project, lines: list[Line] | None = None) -> list[Field]:
             return cur
 
         if "Barcode" not in found:
-            for m in re.finditer(r"(?<![\d])(\d[\d ]{6,16}\d)(?![\d])", t):
-                digits = m.group(1).replace(" ", "")
-                if len(digits) in (12, 13) and _ean_ok(digits):
-                    put("Barcode", digits, "cijfers onder de streepjescode", at(m.start()))
-                    break
+            hit = _barcode_in(t)
+            if hit:
+                digits, pos = hit
+                put("Barcode", digits, "cijfers onder de streepjescode", at(pos))
         m = re.search(r"\bLC[\s-]*(\d{4,5})\b", t)
         if m:
             put("Label Code", f"LC {m.group(1)}", "„LC” + 4–5 cijfers", at(m.start()))

@@ -112,6 +112,24 @@ def test_not_approved_and_spine(prj):
     assert any(ln.section == "Rug" for ln in inlay.source_lines(prj))
 
 
+def test_barcode_with_ocr_noise_between_digit_groups(tmp_path):
+    """OCR leest de kleine markeringen tussen cijfergroepen van een streepjescode soms als
+    aanhalingstekens: 5099920467227 (kloppend EAN-13) mag dan niet verloren gaan, ook niet
+    als er vlak ervoor nog een ander (niet-EAN) cijferreeksje in dezelfde tekst staat."""
+    from cdartwork.parts import Part
+    prj = Project.create(tmp_path, Release(artist="Crowded House", title="Woodface"), "single", 1, True, False)
+    spine = next(p for p in prj.parts if p.kind == "spine") if any(p.kind == "spine" for p in prj.parts) else None
+    if spine is None:
+        spine = Part("spine", "Rug")
+        prj.insert(spine, len(prj.parts))
+    write_ocr(prj, spine, [
+        ("20 4672 2", [0.1, 0.1, 0.9, 0.2], False),
+        ('5"099920"467227', [0.1, 0.2, 0.9, 0.3], False),
+    ])
+    fields = inlay.extract(prj)
+    assert next(f for f in fields if f.name == "Barcode").value == "5099920467227"
+
+
 def test_fields_tab_ui(prj, tmp_path, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6")

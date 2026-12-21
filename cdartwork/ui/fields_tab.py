@@ -7,11 +7,9 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
-                               QWidget)
+                               QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from cdartwork import inlay
-from cdartwork.export import read_ocr
 from cdartwork.ui.widgets import ImageView, load_image
 
 if TYPE_CHECKING:
@@ -55,14 +53,6 @@ class FieldsTab(QWidget):
         self.read_btn.setToolTip("Leest de geselecteerde pagina met OCR en vult de Discogs-velden ermee")
         self.read_btn.clicked.connect(self.read_selected)
         sl.addWidget(self.read_btn)
-        self.raw_text = QPlainTextEdit(readOnly=True)
-        self.raw_text.setMaximumHeight(90)
-        self.raw_text.setPlaceholderText("Nog geen tekst gelezen voor deze pagina.")
-        self.raw_text.setStyleSheet("color:#9097a3;font-family:Consolas,monospace;font-size:8pt;"
-                                    "background:#11161f;border:1px solid #232c3d;")
-        self.raw_text.setToolTip("De ruwe, door OCR gelezen tekst van deze pagina — zo kun je zien of er iets "
-                                 "gelezen is, ook als geen enkel Discogs-veld een match vond.")
-        sl.addWidget(self.raw_text)
         self.view = ImageView()
         self.view.setMinimumHeight(440)
         sl.addWidget(self.view, 1)
@@ -129,7 +119,6 @@ class FieldsTab(QWidget):
             self.src_list.setCurrentRow(sel)
         self.show_source()
         self._update_read_btn()
-        self._update_raw_text()
 
         content = QWidget()
         lay = QVBoxLayout(content)
@@ -242,7 +231,6 @@ class FieldsTab(QWidget):
     def _on_source_selected(self):
         self.show_source()
         self._update_read_btn()
-        self._update_raw_text()
 
     # ------------------------------------------------------------ tekst lezen
     def _update_read_btn(self):
@@ -251,13 +239,6 @@ class FieldsTab(QWidget):
         busy = bool(prj and pid and self.main.is_pending(pid))
         self.read_btn.setEnabled(bool(prj and pid) and not busy)
         self.read_btn.setText("Tekst wordt gelezen…" if busy else "Lees tekst")
-
-    def _update_raw_text(self):
-        prj = self.prj
-        pid = self._current_source_id()
-        part = prj.part_by_id(pid) if prj and pid else None
-        data = read_ocr(prj.ocr_file(part)) if part else None
-        self.raw_text.setPlainText((data or {}).get("text", "") if data else "")
 
     def read_selected(self):
         prj = self.prj

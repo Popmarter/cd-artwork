@@ -1,3 +1,11 @@
+**0.4.2**
+- Bugfix: een streepjescode werd gemist als OCR de kleine markeringen tussen de cijfergroepen
+  (bijvoorbeeld "5 099920 467227") als aanhalingsteken of apostrof las in plaats van een spatie.
+  Barcode-cijfers worden nu herkend ongeacht zulke OCR-ruis, en ook als er in dezelfde tekst nog
+  een ander (niet-EAN) cijferreeksje vlak in de buurt staat.
+- Het vak met ruwe OCR-tekst onder de knop **Lees tekst** (nieuw in 0.4.1) is weer verwijderd: de
+  gevonden tekst hoort direct in de Discogs-velden zelf te verschijnen, niet in een apart tekstblok.
+
 **0.4.1**
 - De waarschuwing "Nog niet van alle bronnen is de tekst gelezen" op tabblad **2 Discogs-velden** is verwijderd: die
   hoorde bij de oude goedkeuringsstap en verscheen nu storend vaak, omdat tekst lezen per pagina en op aanvraag
