@@ -345,7 +345,7 @@ def _xmp(meta: dict[str, str]) -> bytes:
         f'<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{title}</rdf:li></rdf:Alt></dc:title>'
         f'<dc:description><rdf:Alt><rdf:li xml:lang="x-default">{desc}</rdf:li></rdf:Alt></dc:description>'
         f'<dc:creator><rdf:Seq><rdf:li>{creator}</rdf:li></rdf:Seq></dc:creator>'
-        f'<xmp:CreateDate>{date}</xmp:CreateDate><xmp:CreatorTool>CD Artwork</xmp:CreatorTool>'
+        f'<xmp:CreateDate>{date}</xmp:CreateDate><xmp:CreatorTool>CD-Artwork-Scanner</xmp:CreatorTool>'
         '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>'
     ).encode("utf-8")
 
@@ -353,7 +353,7 @@ def _xmp(meta: dict[str, str]) -> bytes:
 def save_tiff(img: np.ndarray, path: Path, dpi: float, icc: bytes | None, meta: dict[str, str]) -> None:
     ifd = ImageFileDirectory_v2()
     ifd[270] = meta.get("description", "")
-    ifd[305] = "CD Artwork"
+    ifd[305] = "CD-Artwork-Scanner"
     ifd[306] = datetime.now().strftime("%Y:%m:%d %H:%M:%S")
     ifd[700] = _xmp(meta)
     ifd.tagtype[700] = 1  # BYTE

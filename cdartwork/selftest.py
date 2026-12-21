@@ -1,5 +1,5 @@
 """Zelftest zonder scanner: maakt een nep-scan, verwerkt hem, maakt een Discogs-JPEG en leest de tekst.
-Gebruik: "CD Artwork.exe" --selftest uitvoer.json  (gebruikt in de build om de installer te controleren)."""
+Gebruik: "CD-Artwork-Scanner.exe" --selftest uitvoer.json  (gebruikt in de build om de installer te controleren)."""
 from __future__ import annotations
 
 import json

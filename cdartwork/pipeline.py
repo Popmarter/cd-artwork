@@ -14,7 +14,7 @@ def meta_for(prj: Project, part: Part) -> dict[str, str]:
     return {
         "title": f"{r.artist} - {r.title} - {part.label}",
         "description": f"{part.label}; {r.artist} - {r.title} ({r.year}) {r.label} {r.catno}".strip(),
-        "creator": "CD Artwork",
+        "creator": "CD-Artwork-Scanner",
         "date": prj.state(part).approved_at or "",
     }
 

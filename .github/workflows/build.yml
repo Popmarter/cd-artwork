@@ -44,7 +44,7 @@ jobs:
       - name: Self-test of the built app
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\CD Artwork\CD Artwork.exe" -ArgumentList "--selftest","selftest.json" -Wait -PassThru
+          $p = Start-Process -FilePath "dist\CD-Artwork-Scanner\CD-Artwork-Scanner.exe" -ArgumentList "--selftest","selftest.json" -Wait -PassThru
           Get-Content selftest.json
           if ($p.ExitCode -ne 0) { throw "Zelftest mislukt" }
 
@@ -54,11 +54,11 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" installer.iss
-          Compress-Archive -Path "dist\CD Artwork" -DestinationPath "dist\CD-Artwork-${{ steps.ver.outputs.version }}-portable.zip"
+          Compress-Archive -Path "dist\CD-Artwork-Scanner" -DestinationPath "dist\CD-Artwork-Scanner-${{ steps.ver.outputs.version }}-portable.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CD-Artwork-${{ steps.ver.outputs.version }}
+          name: CD-Artwork-Scanner-${{ steps.ver.outputs.version }}
           path: |
             dist/*-setup.exe
             dist/*-portable.zip
@@ -70,4 +70,4 @@ jobs:
         shell: bash
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*-setup.exe dist/*-portable.zip \
-            --title "CD Artwork $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+            --title "CD-Artwork-Scanner $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md

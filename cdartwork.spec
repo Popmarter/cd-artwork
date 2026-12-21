@@ -1,4 +1,4 @@
-# PyInstaller-specificatie voor CD Artwork (map-build, daarna verpakt met Inno Setup).
+# PyInstaller-specificatie voor CD-Artwork-Scanner (map-build, daarna verpakt met Inno Setup).
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
 datas = [("assets", "assets")]
@@ -26,9 +26,9 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="CD Artwork",
+    name="CD-Artwork-Scanner",
     icon="assets/cdartwork.ico",
     console=False,
     version="version_info.txt",
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="CD Artwork")
+coll = COLLECT(exe, a.binaries, a.datas, name="CD-Artwork-Scanner")

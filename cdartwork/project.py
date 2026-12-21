@@ -39,6 +39,7 @@ class Release:
     discogs_id: str = ""
     ean: str = ""
     tracklist: list[str] = field(default_factory=list)
+    es_pressing: bool = False  # Spaanse persing: toont het Depósito Legal-veld in tabblad 3
 
     @property
     def display(self) -> str:
@@ -150,7 +151,7 @@ class Project:
 
     def save(self) -> None:
         data = {
-            "app": "CD Artwork",
+            "app": "CD-Artwork-Scanner",
             "saved_at": now(),
             "release": asdict(self.release),
             "parts": [p.to_dict() for p in self.parts],

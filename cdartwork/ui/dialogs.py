@@ -175,7 +175,7 @@ class SettingsDialog(QDialog):
         root = self.root[1].text().strip()
         from cdartwork.config import can_write
         if root != s.archive_root and not can_write(root):
-            QMessageBox.warning(self, "Archiefmap", f"CD Artwork kan niet schrijven in:\n{root}\n\nKies een andere map. "
+            QMessageBox.warning(self, "Archiefmap", f"CD-Artwork-Scanner kan niet schrijven in:\n{root}\n\nKies een andere map. "
                                 "Documenten, Afbeeldingen en Bureaublad worden vaak geblokkeerd door "
                                 "'Beveiligde mappen' in Windows-beveiliging.")
             return

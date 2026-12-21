@@ -25,7 +25,7 @@ def build_text(prj: Project) -> str:
     info = [x for x in (" ".join(v for v in (r.label, r.catno) if v), r.year, f"EAN {r.ean}" if r.ean else "") if x]
     if info:
         head.append(" · ".join(info))
-    head.append(f"Bron: CD Artwork, geëxporteerd {datetime.now():%d-%m-%Y}")
+    head.append(f"Bron: CD-Artwork-Scanner, geëxporteerd {datetime.now():%d-%m-%Y}")
     blocks = ["\n".join(head)]
     for p in prj.parts:
         st = prj.state(p)

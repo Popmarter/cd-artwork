@@ -18,8 +18,8 @@ def main() -> int:
     from cdartwork.resources import icon_path
 
     app = QApplication(sys.argv)
-    app.setApplicationName("CD Artwork")
-    app.setOrganizationName("CD Artwork")
+    app.setApplicationName("CD-Artwork-Scanner")
+    app.setOrganizationName("CD-Artwork-Scanner")
     theme.apply(app)
     ic = icon_path()
     if ic:

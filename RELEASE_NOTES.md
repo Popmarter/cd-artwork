@@ -1,3 +1,16 @@
+**0.3.0**
+- De app heet voortaan **CD-Artwork-Scanner**.
+- Tabblad **3 Discogs-velden** sterk vereenvoudigd: het draait nu uitsluitend om de velden die je nodig hebt om de
+  juiste releaseversie op Discogs te vinden — Barcode, Label Code, Rights Society, SPARS Code, Price Code,
+  Distribution Code en, alleen bij een aangevinkte Spaanse persing, Depósito Legal. Credits, tracklist en overige
+  releasegegevens zijn van dit tabblad verwijderd.
+- Links in beeld blader je nu door álle gescande onderdelen (inlay, rug, sticker én booklet), niet alleen
+  inlay-achterkant en rug: zo vind je ook een Depósito Legal die in het boekje staat. De scan-afbeelding is groter
+  gemaakt zodat hij beter leesbaar is.
+- Nieuw exportformaat voor `Tekst\<Titel> - Discogs-velden.txt`: eerst de gevonden velden als `Veld: waarde`, dan
+  één witregel, dan een korte Engelse tekst die met Discogs-gebruikelijke namen (Back Inlay/Tray Card, Spine,
+  Booklet, …) zegt op welk onderdeel elke code gevonden is.
+
 **0.2.0**
 - Nieuw tabblad **3 Discogs-velden**. De gecorrigeerde tekst van de inlay-achterkant en de ruggen wordt opgeslagen als `Tekst\<Titel> - inlay.txt` (rug links, rug rechts en achterkant apart). Daarna zet de app elke gelezen waarde bij het Discogs-veld waar hij hoort: Barcode, Catalog#, Label Code, Rights Society, ℗ en ©, credits, studio's, land, tracklist en meer. Je kunt elke waarde aanpassen; met *Bron* zie je waar hij op de scan staat. *Opslaan* maakt `Tekst\<Titel> - Discogs-velden.txt` met per regel `Veld: waarde`.
 - Velden die varianten van elkaar onderscheiden, zijn gemarkeerd als zoeksleutel; die zijn bedoeld voor een volgende versie die de juiste release op Discogs zoekt.

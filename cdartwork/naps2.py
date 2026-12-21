@@ -17,7 +17,7 @@ PROFILE_SETTINGS = [
     ("Helderheid / contrast", "0 / 0"),
     ("Schaal", "1:1"),
     ("Beeldkwaliteit", "Maximale kwaliteit (verliesvrij) aangevinkt"),
-    ("Auto-rechtzetten", "Uit (CD Artwork zet zelf recht)"),
+    ("Auto-rechtzetten", "Uit (CD-Artwork-Scanner zet zelf recht)"),
     ("Lege pagina's uitsluiten", "Uit"),
 ]
 
@@ -79,7 +79,7 @@ def profile_problems(name: str) -> list[str]:
     if v.get("BitDepth") and v["BitDepth"] != "C24Bit":
         out.append("Bitdiepte is geen 24-bit kleur.")
     if v.get("AutoDeskew", "").lower() == "true":
-        out.append("Auto-rechtzetten staat aan; zet dat uit (CD Artwork zet zelf recht, het origineel blijft onbewerkt).")
+        out.append("Auto-rechtzetten staat aan; zet dat uit (CD-Artwork-Scanner zet zelf recht, het origineel blijft onbewerkt).")
     if v.get("MaxQuality", "").lower() == "false":
         out.append("'Maximale kwaliteit' staat uit.")
     if v.get("ExcludeBlankPages", "").lower() == "true":

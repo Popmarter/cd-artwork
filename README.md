@@ -1,22 +1,26 @@
-# CD Artwork
+# CD-Artwork-Scanner
 
 Windows-app om het artwork van cd's archiefwaardig te scannen en de tekst erop te lezen.
 
-**Deel 1, scannen.** Elke scan gaat via [NAPS2](https://www.naps2.com/) met één vast profiel. CD Artwork zet de scan daarna
-automatisch recht, snijdt hem bij, maakt alles buiten het artwork wit en zet er een witte rand van 3 px omheen. Van elke
-scan komt ook een Discogs-klare JPEG in de map `Discogs`.
+**Deel 1, scannen.** Elke scan gaat via [NAPS2](https://www.naps2.com/) met één vast profiel. CD-Artwork-Scanner zet de
+scan daarna automatisch recht, snijdt hem bij, maakt alles buiten het artwork wit en zet er een witte rand van 3 px
+omheen. Van elke scan komt ook een Discogs-klare JPEG in de map `Discogs`.
 
-**Deel 2, tekst lezen.** PaddleOCR (PP-OCRv6, volledig offline) leest alle tekst. Woorden waarover de herkenning twijfelt,
-worden oranje gemarkeerd; je herstelt ze met Tab en een suggestie, en keurt elke scan goed met Ctrl+Enter. De app gaat
-zelf door naar de volgende scan en exporteert na de laatste goedkeuring alles naar één txt-bestand.
+**Deel 2, tekst lezen.** PaddleOCR PP-OCRv6 (via RapidOCR, volledig offline) leest alle tekst. Woorden waarover de
+herkenning twijfelt, worden oranje gemarkeerd; je herstelt ze met Tab en een suggestie, en keurt elke scan goed met
+Ctrl+Enter. De app gaat zelf door naar de volgende scan en exporteert na de laatste goedkeuring alles naar één
+txt-bestand.
 
-**Deel 3, Discogs-velden.** De gecorrigeerde tekst van inlay-achterkant en ruggen komt in `<Titel> - inlay.txt`.
-De app zet de gelezen gegevens bij de juiste Discogs-velden (Barcode, Catalog#, Label Code, credits, tracklist, …);
-na controle sla je ze op als `<Titel> - Discogs-velden.txt`, met per regel `Veld: waarde`.
+**Deel 3, Discogs-velden.** Gericht op wat je nodig hebt om de juiste releaseversie op Discogs te identificeren:
+Barcode, Label Code, Rights Society, SPARS Code, Price Code, Distribution Code en (bij een Spaanse persing)
+Depósito Legal. Links blader je door alle gescande pagina's (inlay, rug, sticker, booklet); elk gevonden veld toont
+met *Bron* waar het gevonden is. De gecorrigeerde tekst komt in `<Titel> - inlay.txt`; na controle sla je de velden
+op als `<Titel> - Discogs-velden.txt` — eerst de lijst `Veld: waarde`, dan een korte Engelse tekst die zegt op welk
+onderdeel van het artwork elke code te vinden is.
 
 ## Installeren
 
-Download de nieuwste `CD-Artwork-…-setup.exe` bij [Releases](../../releases). Installeer daarnaast NAPS2.
+Download de nieuwste `CD-Artwork-Scanner-…-setup.exe` bij [Releases](../../releases). Installeer daarnaast NAPS2.
 
 ## Het NAPS2-profiel `CDArtwork-Archief-600`
 
@@ -30,7 +34,7 @@ Maak dit profiel één keer aan in NAPS2 (de app helpt je bij de eerste scan):
 | Bitdiepte | 24-bit kleur |
 | Helderheid / contrast | 0 / 0 |
 | Beeldkwaliteit | Maximale kwaliteit (verliesvrij) |
-| Auto-rechtzetten | Uit (CD Artwork doet dit zelf) |
+| Auto-rechtzetten | Uit (CD-Artwork-Scanner doet dit zelf) |
 | Lege pagina's uitsluiten | Uit |
 
 De app geeft zelf `--tiffcomp lzw` mee, dus de originelen zijn verliesvrije TIFF's met LZW-compressie.
@@ -43,7 +47,7 @@ papier. Controleer zo'n scan even; met *Kader aanpassen* zet je het kader en de 
 ## Mappen per release
 
 Standaard staat het archief in `C:\Users\<naam>\CD Artwork` (instelbaar). Kies geen map in Documenten, Afbeeldingen of
-op het Bureaublad als *Beveiligde mappen* in Windows-beveiliging aanstaat: Windows blokkeert dan CD Artwork en NAPS2.
+op het Bureaublad als *Beveiligde mappen* in Windows-beveiliging aanstaat: Windows blokkeert dan CD-Artwork-Scanner en NAPS2.
 
 
 ```

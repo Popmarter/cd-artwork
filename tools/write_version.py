@@ -12,10 +12,10 @@ t = tuple(nums[:4])
   ffi=FixedFileInfo(filevers={t}, prodvers={t}, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('041304B0', [
-      StringStruct('CompanyName', 'CD Artwork'),
-      StringStruct('FileDescription', 'CD Artwork - cd-artwork scannen en lezen'),
+      StringStruct('CompanyName', 'CD-Artwork-Scanner'),
+      StringStruct('FileDescription', 'CD-Artwork-Scanner - cd-artwork scannen en lezen'),
       StringStruct('FileVersion', '{v}'),
-      StringStruct('ProductName', 'CD Artwork'),
+      StringStruct('ProductName', 'CD-Artwork-Scanner'),
       StringStruct('ProductVersion', '{v}')])]),
     VarFileInfo([VarStruct('Translation', [0x0413, 1200])])
   ]

@@ -1,15 +1,16 @@
-"""Deel 3: de gecorrigeerde tekst van inlay-achterkant en ruggen, en de Discogs-velden die daaruit te lezen zijn.
+"""Deel 3: de gecorrigeerde tekst van inlay, ruggen, sticker en booklet, en de Discogs-identificatievelden
+die daaruit te lezen zijn.
 
-Niets komt van Discogs: elke waarde staat letterlijk op de inlay (of in de releasegegevens die de gebruiker invulde)
-en wordt alleen bij het Discogs-veld gezet waar hij hoort. Velden die varianten van elkaar onderscheiden, zijn
-gemarkeerd als zoeksleutel voor de volgende fase (de juiste release op Discogs vinden).
+Niets komt van Discogs: elke waarde staat letterlijk op het artwork. Dit tabblad richt zich uitsluitend op de
+velden die helpen de juiste releaseversie op Discogs te identificeren: Barcode, Label Code, Rights Society,
+SPARS Code, Price Code, Distribution Code en (alleen bij Spaanse persingen) Depósito Legal.
 """
 from __future__ import annotations
 
 import json
 import re
 import shutil
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -17,34 +18,36 @@ from cdartwork.export import read_ocr
 from cdartwork.project import REPLACED, TEXT, Project, safe_name
 from cdartwork.textnorm import normalize
 
-SOURCE_KINDS = ("inlay_back", "spine")
+# elk onderdeel dat gescand kan zijn en tekst kan dragen die voor identificatie relevant is
+SOURCE_KINDS = ("inlay_back", "spine", "sticker", "inlay_inside",
+                "booklet_cover", "booklet_spread", "booklet_page", "booklet_back")
 SPINE_EDGE = 0.10  # deel van de breedte aan weerszijden waar op een inlay-achterkant de ruggen zitten
 
-GROUPS = ["Release", "Tracklist", "Credits", "Companies", "Barcode and Other Identifiers", "Notes"]
-
-# (groep, Discogs-naam, zoeksleutel)
-FIELDS: list[tuple[str, str, bool]] = [
-    ("Release", "Artist", True), ("Release", "Title", True), ("Release", "Label", True),
-    ("Release", "Catalog#", True), ("Release", "Format", False), ("Release", "Country", False),
-    ("Release", "Released", False), ("Release", "Genre", False),
-    ("Credits", "Producer", False), ("Credits", "Recorded By", False), ("Credits", "Mixed By", False),
-    ("Credits", "Mastered By", False), ("Credits", "Engineer", False), ("Credits", "Arranged By", False),
-    ("Credits", "Written-By", False), ("Credits", "Photography By", False), ("Credits", "Design", False),
-    ("Credits", "Liner Notes", False),
-    ("Companies", "Phonographic Copyright (p)", False), ("Companies", "Copyright (c)", False),
-    ("Companies", "Recorded At", False), ("Companies", "Mixed At", False), ("Companies", "Mastered At", False),
-    ("Companies", "Licensed From", False), ("Companies", "Marketed By", False),
-    ("Companies", "Distributed By", True), ("Companies", "Manufactured By", False),
-    ("Barcode and Other Identifiers", "Barcode", True), ("Barcode and Other Identifiers", "Label Code", True),
-    ("Barcode and Other Identifiers", "Rights Society", False), ("Barcode and Other Identifiers", "SPARS Code", False),
-    ("Barcode and Other Identifiers", "Price Code", True), ("Barcode and Other Identifiers", "Matrix / Runout", True),
-    ("Notes", "Notes", False),
+# Discogs-naam, zoeksleutel, alleen tonen/exporteren bij een Spaanse persing
+FIELDS: list[tuple[str, bool, bool]] = [
+    ("Barcode", True, False),
+    ("Label Code", True, False),
+    ("Rights Society", False, False),
+    ("SPARS Code", False, False),
+    ("Price Code", True, False),
+    ("Distribution Code", True, False),
+    ("Depósito Legal", False, True),
 ]
 EMPTY_HINT = {
-    "Genre": "staat zelden op een inlay",
-    "Matrix / Runout": "staat op de cd zelf: zelf intypen",
-    "Manufactured By": "staat vaak op de cd zelf",
-    "Notes": "zelf invullen als iets het vermelden waard is",
+    "Distribution Code": "staat vaak op de inlay bij „Distributie”",
+    "Depósito Legal": "alleen bij Spaanse persingen; in het kleine lettertype",
+}
+
+# Discogs-conventionele naam van het artwork-onderdeel, voor de locatietekst in de export
+DISCOGS_PART_NAME = {
+    "inlay_back": "the Back Inlay (Tray Card)",
+    "spine": "the Spine",
+    "sticker": "a sticker on the Spine",
+    "inlay_inside": "an inner page of the Booklet",
+    "booklet_cover": "the Booklet front cover",
+    "booklet_spread": "the Booklet",
+    "booklet_page": "the Booklet",
+    "booklet_back": "the Booklet back cover",
 }
 
 
@@ -58,7 +61,6 @@ class Line:
 
 @dataclass
 class Field:
-    group: str
     name: str
     value: str = ""
     how: str = ""
@@ -69,16 +71,7 @@ class Field:
 
     @property
     def id(self) -> str:
-        return f"{self.group}|{self.name}"
-
-
-@dataclass
-class Track:
-    position: str
-    title: str
-    duration: str = ""
-    part: str = ""
-    bbox: list[float] = field(default_factory=list)
+        return self.name
 
 
 # ---------------------------------------------------------------- bronnen
@@ -104,12 +97,14 @@ def source_lines(prj: Project, approved_only: bool = False) -> list[Line]:
             if not t:
                 continue
             b = ln.get("bbox", [0, 0, 1, 1])
-            if p.kind == "spine":
+            if p.kind in ("spine", "sticker"):
                 sec = "Rug"
-            else:
+            elif p.kind == "inlay_back":
                 cx = (b[0] + b[2]) / 2
                 sec = "Rug links" if ln.get("vertical") and cx < SPINE_EDGE else (
                     "Rug rechts" if ln.get("vertical") and cx > 1 - SPINE_EDGE else "Achterkant")
+            else:
+                sec = p.label
             out.append(Line(t, p.id, b, sec))
     return out
 
@@ -148,7 +143,7 @@ def _head(prj: Project, kind: str, source: str) -> list[str]:
     r = prj.release
     rel = f"{r.artist or 'Onbekend'} - {r.title or 'Zonder titel'}"
     extra = " ".join(x for x in (f"({r.year})" if r.year else "", f"[{r.catno}]" if r.catno else "") if x)
-    return [f"CD Artwork · {kind}", f"Release : {rel} {extra}".rstrip(), f"Bron    : {source}",
+    return [f"CD-Artwork-Scanner · {kind}", f"Release : {rel} {extra}".rstrip(), f"Bron    : {source}",
             f"Gemaakt : {datetime.now():%d-%m-%Y %H:%M}"]
 
 
@@ -163,12 +158,17 @@ def build_inlay_text(prj: Project) -> str:
     out = _head(prj, "inlay-tekst", names or "-")
     out.append("Gelezen : PaddleOCR, gecorrigeerd en goedgekeurd in tabblad 2")
     lines = source_lines(prj, approved_only=True)
-    order = ["Rug links", "Rug rechts", "Rug", "Achterkant"]
     for p in src:
-        for sec in order:
+        if p.kind == "inlay_back":
+            secs = ["Rug links", "Rug rechts", "Achterkant"]
+        elif p.kind in ("spine", "sticker"):
+            secs = ["Rug"]
+        else:
+            secs = [p.label]
+        for sec in secs:
             part_lines = [ln.text for ln in lines if ln.part == p.id and ln.section == sec]
             if part_lines:
-                label = sec if p.kind == "inlay_back" else f"Rug ({prj.state(p).base})"
+                label = sec if p.kind == "inlay_back" else f"{p.label} ({prj.state(p).base})"
                 out += ["", f"== {label} ==", *part_lines]
     if prj.release.ean:
         out += ["", "== Barcode (gelezen uit de streepjescode) ==", prj.release.ean]
@@ -187,45 +187,6 @@ def write_inlay_text(prj: Project) -> Path:
 RIGHTS = ("BIEM", "STEMRA", "GEMA", "SACEM", "SDRM", "SGAE", "MCPS", "PRS", "SIAE", "SABAM", "JASRAC", "BUMA",
           "STIM", "NCB", "TEOSTO", "KODA", "AKM", "SUISA", "ASCAP", "BMI", "APRA", "AMCOS", "SOCAN", "ZAIKS", "OSA",
           "ARTISJUS", "AEPI", "SPA", "IFPI")
-COUNTRIES = {
-    "holland": "Netherlands", "the netherlands": "Netherlands", "netherlands": "Netherlands", "nederland": "Netherlands",
-    "germany": "Germany", "w. germany": "Germany", "west germany": "Germany", "deutschland": "Germany",
-    "eu": "Europe", "e.u.": "Europe", "the eu": "Europe", "europe": "Europe",
-    "uk": "UK", "u.k.": "UK", "england": "UK", "great britain": "UK", "britain": "UK",
-    "usa": "US", "u.s.a.": "US", "us": "US", "u.s.": "US", "the usa": "US",
-    "france": "France", "belgium": "Belgium", "belgie": "Belgium", "belgië": "Belgium", "austria": "Austria",
-    "japan": "Japan", "canada": "Canada", "italy": "Italy", "spain": "Spain", "sweden": "Sweden",
-    "denmark": "Denmark", "norway": "Norway", "australia": "Australia", "switzerland": "Switzerland",
-    "taiwan": "Taiwan", "korea": "South Korea", "mexico": "Mexico", "brazil": "Brazil", "argentina": "Argentina",
-}
-
-# rol -> lijst van patronen; een patroon met 'loc' vangt ook de plaats (in/at/bij ...)
-CREDIT_PATTERNS: list[tuple[list[str], list[str]]] = [
-    (["Recorded By", "Mixed By"], [r"(?:recorded and mixed|opgenomen en gemixt|opgenomen en gemengd|aufgenommen und gemischt) (?:by|door|von)"]),
-    (["Producer"], [r"produced by", r"producer\s*:", r"geproduceerd door", r"productie\s*:", r"produziert von", r"produktion\s*:"]),
-    (["Recorded By"], [r"recorded by", r"opgenomen door", r"aufgenommen von", r"recording\s*:", r"opname\s*:"]),
-    (["Mixed By"], [r"mixed by", r"gemixt door", r"gemengd door", r"abgemischt von", r"gemischt von", r"mix\s*:"]),
-    (["Mastered By"], [r"mastered by", r"gemasterd door", r"mastering\s*:", r"gemastert von"]),
-    (["Engineer"], [r"engineered by", r"engineer\s*:", r"technicus\s*:", r"techniek\s*:", r"toningenieur\s*:"]),
-    (["Arranged By"], [r"arranged by", r"arrangementen?\s*:", r"gearrangeerd door", r"arrangiert von"]),
-    (["Written-By"], [r"all (?:songs|tracks|titles) (?:written )?by", r"all (?:songs|tracks|titles)\s*:", r"written by",
-                      r"alle nummers\s*(?:geschreven )?(?:door|:)", r"words and music(?: by|:)", r"tekst en muziek\s*:",
-                      r"musik und text\s*:"]),
-    (["Photography By"], [r"photography(?: by|\s*:)", r"photos?(?: by|\s*:)", r"foto'?s?\s*:", r"fotografie\s*:",
-                          r"fotos? von"]),
-    (["Design"], [r"(?:cover |sleeve |art )?design(?: by|\s*:)", r"ontwerp\s*:", r"vormgeving\s*:", r"artwork(?: by|\s*:)",
-                  r"gestaltung\s*:"]),
-    (["Liner Notes"], [r"liner notes(?: by|\s*:)", r"hoestekst\s*:"]),
-]
-AT_OF = {"Recorded By": "Recorded At", "Mixed By": "Mixed At", "Mastered By": "Mastered At"}
-COMPANY_PATTERNS: list[tuple[str, list[str]]] = [
-    ("Distributed By", [r"distributed by", r"distribution\s*:", r"distributie\s*:", r"gedistribueerd door",
-                        r"vertrieb\s*:", r"vertrieb durch", r"distribu[ée] par"]),
-    ("Manufactured By", [r"manufactured by", r"made by", r"hergestellt von", r"geproduceerd en gedistribueerd door",
-                         r"fabriqu[ée] par"]),
-    ("Marketed By", [r"marketed by", r"marketing\s*:"]),
-    ("Licensed From", [r"(?:under )?licen[cs]ed? from", r"in licentie van", r"unter lizenz von"]),
-]
 
 
 def _clean(v: str) -> str:
@@ -241,56 +202,26 @@ def _ean_ok(digits: str) -> bool:
     return (10 - s % 10) % 10 == d[12]
 
 
-def _split_names(v: str) -> list[str]:
-    parts = re.split(r"\s*(?:,|&| and | en | und )\s*", v)
-    return [p for p in (_clean(x) for x in parts) if p]
-
-
-def extract(prj: Project, lines: list[Line] | None = None) -> tuple[list[Field], list[Track]]:
-    """Herkent de Discogs-velden in de regels van inlay en ruggen."""
+def extract(prj: Project, lines: list[Line] | None = None) -> list[Field]:
+    """Herkent de Discogs-identificatievelden in de regels van inlay, ruggen, sticker en booklet."""
     if lines is None:
         lines = source_lines(prj)
     found: dict[str, Field] = {}
-    tracks: list[Track] = []
 
-    def put(name: str, value: str, how: str, ln: Line | None = None, append: bool = False):
+    def put(name: str, value: str, how: str, ln: Line | None = None):
         value = _clean(value)
-        if not value:
+        if not value or name in found:
             return
-        grp = next(g for g, n, _ in FIELDS if n == name)
-        f = found.get(name)
-        if f and append and value.lower() not in [x.lower() for x in _split_names(f.value)]:
-            f.value = f"{f.value}, {value}"
-            return
-        if f:
-            return
-        key = next(k for _, n, k in FIELDS if n == name)
-        found[name] = Field(grp, name, value, how, key, ln.part if ln else "", list(ln.bbox) if ln else [])
+        key = next(k for n, k, _ in FIELDS if n == name)
+        found[name] = Field(name, value, how, key, ln.part if ln else "", list(ln.bbox) if ln else [])
 
     r = prj.release
-    spine_text = " ".join(ln.text.lower() for ln in lines if ln.section.startswith("Rug"))
-    for name, val in (("Artist", r.artist), ("Title", r.title), ("Label", r.label), ("Catalog#", r.catno)):
-        if val:
-            on_spine = val.lower() in spine_text
-            src = next((ln for ln in lines if val.lower() in ln.text.lower()), None)
-            put(name, val, "staat op de rug" if on_spine else ("staat op de inlay" if src else "releasegegevens"), src)
-    put("Format", "CD", "soort release")
     if r.ean and _ean_ok(r.ean):
         put("Barcode", r.ean, "streepjescode, controlecijfer klopt")
 
-    # tracklist per regel: "1 Titel 3:42", "01. Titel (3:42)", "1) Titel 3.42"
-    rest: list[Line] = []
-    for ln in lines:
-        m = re.match(r"^\s*(\d{1,2})[.)]?\s+(.+?)\s*\(?(\d{1,2})[:.](\d{2})\)?\s*$", ln.text)
-        if m and 0 < int(m.group(1)) < 100:
-            tracks.append(Track(str(int(m.group(1))), _clean(m.group(2)), f"{int(m.group(3))}:{m.group(4)}",
-                                ln.part, list(ln.bbox)))
-        else:
-            rest.append(ln)
-
-    # de rest als doorlopende tekst per onderdeel en vlak, zodat zinnen over meer regels heen gevonden worden
+    # doorlopende tekst per onderdeel en vlak, zodat patronen over meer OCR-regels heen gevonden worden
     paras: list[tuple[str, list[tuple[int, Line]]]] = []
-    for ln in rest:
+    for ln in lines:
         if paras and paras[-1][1][-1][1].part == ln.part and paras[-1][1][-1][1].section == ln.section:
             txt, offs = paras[-1]
             offs.append((len(txt) + 1, ln))
@@ -306,21 +237,12 @@ def extract(prj: Project, lines: list[Line] | None = None) -> tuple[list[Field],
                     cur = ln
             return cur
 
-        # ℗ en ©, met jaar en bedrijf: "℗ & © 1998 Kadegeluid", "(P) 1998 X", "© 1998 X"
-        for m in re.finditer(r"(℗|\(p\)|©|\(c\))(?:\s*(?:&|and|en|/|\+)\s*(℗|\(p\)|©|\(c\)))?\s*(\d{4})\s*,?\s*([^.;]+)", t, re.I):
-            marks = {(m.group(1) or "").lower(), (m.group(2) or "").lower()}
-            company = _clean(re.split(r"\b(?:distribut|made in|printed in|all rights|alle rechten|lc\s*\d)",
-                                      m.group(4), flags=re.I)[0])
-            ln = at(m.start())
-            if marks & {"℗", "(p)"}:
-                put("Phonographic Copyright (p)", company, f"℗ {m.group(3)}", ln)
-                put("Released", m.group(3), "jaar bij ℗; kan afwijken van de releasedatum", ln)
-            if marks & {"©", "(c)"}:
-                put("Copyright (c)", company, f"© {m.group(3)}", ln)
-        for m in re.finditer(r"\b(?:made|printed|manufactured|pressed) in ([A-Za-zë. ]+?)(?=[.,;]|\s*$|\s+[A-Z(℗©])", t, re.I):
-            c = COUNTRIES.get(_clean(m.group(1)).lower())
-            if c:
-                put("Country", c, f"„{_clean(m.group(0))}”", at(m.start()))
+        if "Barcode" not in found:
+            for m in re.finditer(r"(?<![\d])(\d[\d ]{6,16}\d)(?![\d])", t):
+                digits = m.group(1).replace(" ", "")
+                if len(digits) in (12, 13) and _ean_ok(digits):
+                    put("Barcode", digits, "cijfers onder de streepjescode", at(m.start()))
+                    break
         m = re.search(r"\bLC[\s-]*(\d{4,5})\b", t)
         if m:
             put("Label Code", f"LC {m.group(1)}", "„LC” + 4–5 cijfers", at(m.start()))
@@ -333,37 +255,24 @@ def extract(prj: Project, lines: list[Line] | None = None) -> tuple[list[Field],
         m = re.search(r"\b(P[MDL]|MC|TB)\s?(\d{3})\b", t)
         if m:
             put("Price Code", f"{m.group(1)} {m.group(2)}", "prijscode", at(m.start()))
-        if "Barcode" not in found:
-            for m in re.finditer(r"(?<![\d])(\d[\d ]{6,16}\d)(?![\d])", t):
-                digits = m.group(1).replace(" ", "")
-                if len(digits) in (12, 13) and _ean_ok(digits):
-                    put("Barcode", digits, "cijfers onder de streepjescode", at(m.start()))
-                    break
-        # credits, met plaats: "Opgenomen en gemixt door X in Studio Y, Amsterdam."
-        for roles, pats in CREDIT_PATTERNS:
-            for pat in pats:
-                rx = (r"(?P<trig>" + pat + r")\s*(?P<who>[^.;:]+?)"
-                      r"(?:\s+(?P<prep>in|at|bij|im|op)\s+(?P<where>[^.;]+?))?(?=\s*[.;]|\s*$)")
-                for m in re.finditer(rx, t, re.I):
-                    ln = at(m.start())
-                    trig = _clean(m.group("trig"))
-                    for role in roles:
-                        for name in _split_names(m.group("who")):
-                            put(role, name, f"„{trig}”", ln, append=True)
-                        if m.group("where") and role in AT_OF:
-                            place = m.group("where").split(",")[0]
-                            put(AT_OF[role], place, f"„… {m.group('prep')} {_clean(place)}”", ln)
-        for role, pats in COMPANY_PATTERNS:
-            for pat in pats:
-                m = re.search(r"(?P<trig>" + pat + r")\s*(?:door|by)?\s*(?P<who>[^.;:]+?)(?=\s*[.;]|\s*$|\s+(?:made|printed) in|\s+LC\b)", t, re.I)
-                if m:
-                    put(role, m.group("who"), f"„{_clean(m.group('trig'))}”", at(m.start()))
+        m = re.search(r"distributie|distribution|distributed by", t, re.I)
+        if m:
+            window = t[m.end():m.end() + 60]
+            m2 = re.search(r"\b([A-Z]{2,4}[\s.-]?\d{3,5})\b", window)
+            if m2:
+                put("Distribution Code", m2.group(1), "code bij „distributie”", at(m.start()))
+        m = re.search(r"dep[oó]sito legal|d\.?\s*l\.?", t, re.I)
+        if m:
+            window = t[m.end():m.end() + 30]
+            m2 = re.search(r"\b([A-Z]{1,2}[\s.-]?\d{3,6}[\s.-]\d{2,4})\b", window)
+            if m2:
+                put("Depósito Legal", m2.group(1).upper(), "„Depósito Legal” / „D.L.”", at(m.start()))
 
     fields: list[Field] = []
-    for grp, name, key in FIELDS:
-        f = found.get(name) or Field(grp, name, "", EMPTY_HINT.get(name, "niet gevonden"), key)
+    for name, key, es_only in FIELDS:
+        f = found.get(name) or Field(name, "", EMPTY_HINT.get(name, "niet gevonden"), key)
         fields.append(f)
-    return fields, tracks
+    return fields
 
 
 # ---------------------------------------------------------------- aanpassingen van de gebruiker
@@ -383,40 +292,55 @@ def save_edits(prj: Project, edits: dict) -> None:
     tmp.replace(p)
 
 
-def current(prj: Project) -> tuple[list[Field], list[Track]]:
+def current(prj: Project) -> list[Field]:
     """Herkende velden met de aanpassingen van de gebruiker eroverheen."""
-    fields, tracks = extract(prj)
+    fields = extract(prj)
     ed = load_edits(prj)
     fv = ed.get("fields", {})
     for f in fields:
         if f.id in fv:
             f.value = fv[f.id]
             f.edited = True
-    if "tracks" in ed:
-        tracks = [Track(**t) for t in ed["tracks"]]
-    return fields, tracks
+    return fields
 
 
-def build_fields_text(prj: Project, fields: list[Field], tracks: list[Track]) -> str:
-    out = _head(prj, "Discogs-velden", inlay_txt_path(prj).name)
-    for grp in GROUPS:
-        if grp == "Tracklist":
-            rows = [f"{t.position} | {t.title} | {t.duration}".rstrip(" |") for t in tracks if t.title or t.duration]
-        else:
-            rows = [f"{f.name}: {f.value}" for f in fields if f.group == grp and f.value.strip()]
-        if rows:
-            out += ["", f"== {grp} ==", *rows]
-    keys = [f.name for f in fields if f.key and f.value.strip()]
-    if keys:
-        out += ["", "== Zoeksleutels ==", ", ".join(keys)]
+def _join_and(items: list[str]) -> str:
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _location_sentence(prj: Project, fields: list[Field]) -> str:
+    """Eén of meer Engelse zinnen die, per artwork-onderdeel, zeggen waar de gevonden codes staan."""
+    groups: dict[str, list[str]] = {}
+    for f in fields:
+        if not f.value.strip() or not f.part:
+            continue
+        part = prj.part_by_id(f.part)
+        where = DISCOGS_PART_NAME.get(part.kind) if part else None
+        if not where:
+            continue
+        label = "Depósito Legal (Spanish pressings only)" if f.name == "Depósito Legal" else f.name
+        groups.setdefault(where, []).append(label)
+    sentences = []
+    for where, names in groups.items():
+        verb = "is" if len(names) == 1 else "are"
+        sentences.append(f"{_join_and(names)} {verb} printed on {where}.")
+    return " ".join(sentences)
+
+
+def build_fields_text(prj: Project, fields: list[Field]) -> str:
+    rows = [f"{f.name}: {f.value}" for f in fields if f.value.strip()]
+    out = list(rows)
+    prose = _location_sentence(prj, fields)
+    if prose:
+        out += ["", prose]
     return "\n".join(out).replace("–", "-") + "\n"
 
 
-def write_fields(prj: Project, fields: list[Field], tracks: list[Track]) -> Path:
-    p = _write(fields_txt_path(prj), build_fields_text(prj, fields, tracks))
-    data = {"fields": {f.id: f.value for f in fields}, "tracks": [asdict(t) for t in tracks],
-            "keys": {f.name: f.value for f in fields if f.key and f.value.strip()}}
-    save_edits(prj, data)
+def write_fields(prj: Project, fields: list[Field]) -> Path:
+    p = _write(fields_txt_path(prj), build_fields_text(prj, fields))
+    save_edits(prj, {"fields": {f.id: f.value for f in fields}})
     prj.add_log(f"Discogs-velden opgeslagen: {p.name}")
     prj.save()
     return p

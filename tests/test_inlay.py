@@ -1,4 +1,4 @@
-"""Deel 3: inlay-tekst en Discogs-velden."""
+"""Deel 3: inlay-tekst en Discogs-identificatievelden."""
 import json
 import os
 
@@ -13,12 +13,8 @@ BACK_LINES = [
     ("DE KADEN Havenlicht", [0.1, 0.05, 0.6, 0.1], False),
     ("1 Havenlicht 3:42", [0.1, 0.12, 0.4, 0.15], False),
     ("2 Noorderzon 4.05", [0.1, 0.15, 0.4, 0.18], False),
-    ("Geproduceerd door Mila Verbeek. Opgenomen en", [0.1, 0.3, 0.9, 0.33], False),
-    ("gemixt door Joris Taal in Studio Kade, Amsterdam.", [0.1, 0.33, 0.9, 0.36], False),
-    ("Foto's: Sam", [0.1, 0.36, 0.3, 0.39], False),
-    ("Hoek. Ontwerp: Atelier Golf.", [0.1, 0.39, 0.5, 0.42], False),
     ("DDD · ℗ & © 1998 Kadegeluid. Distributie: Golfslag", [0.1, 0.8, 0.8, 0.83], False),
-    ("Distributie. Made in Holland. LC 04321 ·", [0.1, 0.83, 0.8, 0.86], False),
+    ("Distributie (GD 9834). Made in Holland. LC 04321 ·", [0.1, 0.83, 0.8, 0.86], False),
     ("BIEM/STEMRA. Alle rechten voorbehouden.", [0.1, 0.86, 0.8, 0.89], False),
     ("DE KADEN · HAVENLICHT · KG 0142-2", [0.95, 0.1, 0.99, 0.9], True),
 ]
@@ -52,19 +48,15 @@ def prj(tmp_path):
 
 
 def test_fields_from_inlay(prj):
-    fields, tracks = inlay.extract(prj)
+    fields = inlay.extract(prj)
     v = {f.name: f.value for f in fields}
     assert v["Barcode"] == "8712345678906" and v["Label Code"] == "LC 04321"
     assert v["Rights Society"] == "BIEM/STEMRA" and v["SPARS Code"] == "DDD"
-    assert v["Country"] == "Netherlands" and v["Released"] == "1998"
-    assert v["Phonographic Copyright (p)"] == "Kadegeluid" and v["Copyright (c)"] == "Kadegeluid"
-    assert v["Producer"] == "Mila Verbeek" and v["Recorded By"] == "Joris Taal" and v["Mixed By"] == "Joris Taal"
-    assert v["Recorded At"] == "Studio Kade" and v["Photography By"] == "Sam Hoek" and v["Design"] == "Atelier Golf"
-    assert v["Distributed By"] == "Golfslag Distributie"
-    assert v["Catalog#"] == "KG 0142-2" and next(f for f in fields if f.name == "Catalog#").how == "staat op de rug"
-    assert v["Genre"] == "" and v["Matrix / Runout"] == ""
-    assert [(t.position, t.title, t.duration) for t in tracks] == [("1", "Havenlicht", "3:42"), ("2", "Noorderzon", "4:05")]
+    assert v["Distribution Code"] == "GD 9834"
+    assert v["Depósito Legal"] == ""
     assert next(f for f in fields if f.name == "Barcode").key
+    assert [f.name for f in fields] == ["Barcode", "Label Code", "Rights Society", "SPARS Code", "Price Code",
+                                        "Distribution Code", "Depósito Legal"]
 
 
 def test_inlay_text_sections(prj):
@@ -77,15 +69,36 @@ def test_inlay_text_sections(prj):
 
 
 def test_fields_txt_and_edits(prj):
-    fields, tracks = inlay.current(prj)
-    next(f for f in fields if f.name == "Genre").value = "Rock"
-    out = inlay.write_fields(prj, fields, tracks)
+    fields = inlay.current(prj)
+    out = inlay.write_fields(prj, fields)
     txt = out.read_text(encoding="utf-8")
-    assert "Barcode: 8712345678906" in txt and "Genre: Rock" in txt and "1 | Havenlicht | 3:42" in txt
-    assert "Matrix / Runout" not in txt.split("== Zoeksleutels ==")[0]  # lege velden niet in de txt
-    assert "== Zoeksleutels ==" in txt
-    f2, _ = inlay.current(prj)  # aanpassing blijft bewaard
-    assert next(f for f in f2 if f.name == "Genre").value == "Rock"
+    assert "Barcode: 8712345678906" in txt and "Label Code: LC 04321" in txt
+    assert "Distribution Code: GD 9834" in txt
+    assert "Depósito Legal" not in txt  # geen waarde gevonden
+    assert txt.strip().endswith("printed on the Back Inlay (Tray Card).")
+    f2 = inlay.current(prj)
+    next(f for f in f2 if f.name == "Rights Society").value  # bestaat nog steeds
+    edited = next(f for f in fields if f.name == "SPARS Code")
+    edited.value = "ADD"
+    out = inlay.write_fields(prj, fields)
+    f3 = inlay.current(prj)
+    assert next(f for f in f3 if f.name == "SPARS Code").value == "ADD"
+
+
+def test_spanish_pressing_field(prj, tmp_path):
+    from cdartwork.parts import Part
+    booklet = next(p for p in prj.parts if p.kind == "booklet_cover")
+    write_ocr(prj, booklet, [("Depósito Legal: B-33444-1998", [0.2, 0.2, 0.8, 0.3], False)])
+    prj.release.es_pressing = True
+    fields = inlay.current(prj)
+    v = {f.name: f.value for f in fields}
+    assert v["Depósito Legal"] == "B-33444-1998"
+    out = inlay.write_fields(prj, fields)
+    txt = out.read_text(encoding="utf-8")
+    assert "Depósito Legal: B-33444-1998" in txt
+    assert "Depósito Legal (Spanish pressings only)" in txt
+    assert "an inner page of the Booklet" not in txt  # booklet_cover heeft zijn eigen naam
+    assert "the Booklet front cover" in txt
 
 
 def test_not_approved_and_spine(prj):
@@ -94,7 +107,7 @@ def test_not_approved_and_spine(prj):
     prj.insert(spine, len(prj.parts))
     write_ocr(prj, spine, [("KG 0142-2 · PM 520", [0.1, 0.0, 0.9, 1.0], True)], approved=False)
     assert not inlay.inlay_ready(prj)
-    fields, _ = inlay.extract(prj)
+    fields = inlay.extract(prj)
     assert next(f for f in fields if f.name == "Price Code").value == "PM 520"
     assert any(ln.section == "Rug" for ln in inlay.source_lines(prj))
 
@@ -111,10 +124,11 @@ def test_fields_tab_ui(prj, tmp_path, monkeypatch):
     w.set_tab(3)
     app.processEvents()
     tab = w.fields_tab
-    assert tab.edits["Barcode and Other Identifiers|Barcode"].text() == "8712345678906"
-    tab.edits["Release|Genre"].setText("Rock")
+    assert tab.edits["Barcode"].text() == "8712345678906"
+    tab.edits["Rights Society"].setText("STEMRA")
     tab.save()
     txt = inlay.fields_txt_path(prj).read_text(encoding="utf-8")
-    assert "Genre: Rock" in txt and "Label Code: LC 04321" in txt
+    assert "Rights Society: STEMRA" in txt and "Label Code: LC 04321" in txt
+    assert "Depósito Legal" not in tab.edits  # niet getoond zonder Spaanse persing
     assert "Velden gevuld" in tab.status_text()
     w.close()

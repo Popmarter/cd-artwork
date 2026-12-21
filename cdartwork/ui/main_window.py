@@ -33,7 +33,7 @@ class Welcome(QWidget):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(28, 26, 28, 26)
         cl.setSpacing(12)
-        t = QLabel("CD Artwork")
+        t = QLabel("CD-Artwork-Scanner")
         t.setStyleSheet("font-size:24pt;font-weight:800;")
         cl.addWidget(t)
         sub = QLabel("Scan booklet en inlay archiefwaardig via NAPS2, maak Discogs-afbeeldingen en zet alle tekst "
@@ -89,7 +89,7 @@ class MainWindow(QMainWindow):
         self.pending: dict[str, int] = {}
         self.last_delete: dict | None = None
         self.corpus = ocr.load_corpus()
-        self.setWindowTitle("CD Artwork")
+        self.setWindowTitle("CD-Artwork-Scanner")
         self.resize(1360, 860)
 
         self.worker = Worker()
@@ -134,7 +134,7 @@ class MainWindow(QMainWindow):
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(12)
-        logo = QLabel("◉  CD Artwork", objectName="logo")
+        logo = QLabel("◉  CD-Artwork-Scanner", objectName="logo")
         logo.setStyleSheet("color:white;")
         lay.addWidget(logo)
         self.rel_label = QLabel("")
@@ -188,12 +188,12 @@ class MainWindow(QMainWindow):
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Warning)
             box.setWindowTitle("Archiefmap niet bruikbaar")
-            box.setText(f"CD Artwork kan niet schrijven in:\n{self.s.archive_root}")
+            box.setText(f"CD-Artwork-Scanner kan niet schrijven in:\n{self.s.archive_root}")
             box.setInformativeText(
                 "Meestal komt dit door Windows-beveiliging: bij 'Beveiligde mappen' (ransomwarebeveiliging) mogen "
                 "onbekende apps niet schrijven in Documenten, Afbeeldingen of het Bureaublad. Dat geldt ook voor NAPS2.\n\n"
                 "Kies een map daarbuiten, bijvoorbeeld C:\\Users\\<naam>\\CD Artwork of een map op een andere schijf. "
-                "Of sta CD Artwork en NAPS2 toe via Windows-beveiliging → Virus- en bedreigingsbeveiliging → "
+                "Of sta CD-Artwork-Scanner en NAPS2 toe via Windows-beveiliging → Virus- en bedreigingsbeveiliging → "
                 "Ransomwarebeveiliging → Een app toestaan via Beveiligde mappen.")
             pick = box.addButton("Andere map kiezen…", QMessageBox.AcceptRole)
             retry = box.addButton("Opnieuw proberen", QMessageBox.ActionRole)
@@ -228,7 +228,7 @@ class MainWindow(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Releasemap openen", start)
         if d:
             if not (Path(d) / "project.json").exists():
-                QMessageBox.information(self, "Release openen", "Deze map bevat geen project.json van CD Artwork.")
+                QMessageBox.information(self, "Release openen", "Deze map bevat geen project.json van CD-Artwork-Scanner.")
                 return
             self.load_project(Path(d))
 
