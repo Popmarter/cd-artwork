@@ -1,4 +1,4 @@
-"""Nabewerking: rechtzetten, bijsnijden, wit buiten het artwork, rand, archief-TIFF en Discogs-JPEG."""
+"""De standaardacties: rechtzetten, bijsnijden, ontrasteren, stof weg, kleur en contrast, en de JPEG-uitvoer."""
 from __future__ import annotations
 
 import io
@@ -39,6 +39,7 @@ class Result:
     dpi: float
     warnings: list[str] = field(default_factory=list)
     quarter: int = 0  # aantal kwartslagen tegen de klok in na het bijsnijden
+    actions: list[list[str]] = field(default_factory=list)  # [naam, toelichting] per standaardactie
 
 
 class NoArtwork(Exception):
@@ -329,6 +330,112 @@ def add_border(img: np.ndarray, px: int, color=(255, 255, 255)) -> np.ndarray:
     return cv2.copyMakeBorder(img, px, px, px, px, cv2.BORDER_CONSTANT, value=tuple(int(c) for c in color))
 
 
+# ---------------------------------------------------------------- verbeteren
+
+def descreen(img: np.ndarray, dpi: float) -> tuple[np.ndarray, str]:
+    """Dempt het drukraster (offset) zodat er bij verkleinen geen moiré ontstaat, en haalt de scherpte van
+    randen en tekst daarna voorzichtig terug. Onder 450 dpi is het raster niet zichtbaar en gebeurt er niets."""
+    if dpi < 450:
+        return img, "overgeslagen: onder 450 dpi is er geen raster te zien"
+    sigma = 0.9 * dpi / 600
+    soft = cv2.GaussianBlur(img, (0, 0), sigma)
+    wide = cv2.GaussianBlur(soft, (0, 0), 2.5 * dpi / 600)
+    out = cv2.addWeighted(soft, 1.5, wide, -0.5, 0)
+    return out, "drukraster gedempt, randen en tekst weer aangescherpt"
+
+
+def remove_dust(img: np.ndarray, dpi: float) -> tuple[np.ndarray, int]:
+    """Haalt losse stofjes en haartjes weg: kleine vlekjes (tot ca. 0,15 mm) die sterk afwijken van hun
+    omgeving en los staan. Alles wat aan tekst of beeld vastzit, zoals de hoek van een letter, blijft staan."""
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    px_mm = dpi / 25.4
+    small_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    big = max(9, int(round(0.6 * px_mm)) | 1)
+    big_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (big, big))
+    ring = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    max_area = max(4, int(round((0.15 * px_mm) ** 2)))
+    hit = np.zeros(gray.shape, bool)
+    count = 0
+    for small_op, big_op in ((cv2.MORPH_BLACKHAT, cv2.MORPH_CLOSE), (cv2.MORPH_TOPHAT, cv2.MORPH_OPEN)):
+        flagged = (cv2.morphologyEx(gray, small_op, small_k) > 60).astype(np.uint8)
+        if not flagged.any():
+            continue
+        # alles wat duidelijk donkerder (of lichter) is dan de omgeving: tekst, lijnen, beeld en stof
+        env = cv2.morphologyEx(gray, big_op, big_k).astype(np.int16)
+        strong = (env - gray if big_op == cv2.MORPH_CLOSE else gray - env) > 60
+        near = cv2.dilate((strong & ~flagged.astype(bool)).astype(np.uint8), ring).astype(bool)
+        n, lab, stats, _ = cv2.connectedComponentsWithStats(flagged, connectivity=8)
+        if n < 2:
+            continue
+        touching = np.zeros(n, bool)
+        touching[np.unique(lab[near & flagged.astype(bool)])] = True
+        keep = np.zeros(n, bool)
+        keep[1:] = (stats[1:, cv2.CC_STAT_AREA] <= max_area) & ~touching[1:]
+        count += int(keep.sum())
+        hit |= keep[lab]
+    if not hit.any():
+        return img, 0
+    med = cv2.medianBlur(img, 5)
+    out = img.copy()
+    out[hit] = med[hit]
+    return out, count
+
+
+def color_levels(img: np.ndarray) -> tuple[np.ndarray, str]:
+    """Witbalans op het (bijna) witte papier, en zwart- en witpunt op 0,1 % van de pixels. Geen extra verzadiging.
+    De correctie is begrensd, zodat bewust gekleurd of donker artwork niet wordt 'rechtgetrokken'."""
+    h, w = img.shape[:2]
+    f = min(1.0, 1200 / max(h, w))
+    small = cv2.resize(img, (max(1, round(w * f)), max(1, round(h * f))), interpolation=cv2.INTER_AREA) if f < 1 else img
+    px = small.reshape(-1, 3).astype(np.float32)
+    lum = px @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    notes = []
+    gains = np.ones(3, np.float32)
+    bright = px[(lum >= np.percentile(lum, 98)) & (px.max(axis=1) - px.min(axis=1) < 30) & (lum > 190)]
+    paper = len(bright) > 0.005 * len(px)
+    if paper:
+        m = bright.mean(axis=0)
+        gains = np.clip(m.mean() / np.maximum(m, 1), 0.92, 1.08)
+        if np.abs(gains - 1).max() > 0.01:
+            notes.append("witbalans op het papier")
+        else:
+            gains[:] = 1
+    lum = (px * gains) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    lo, hi = np.percentile(lum, 0.1), np.percentile(lum, 99.9)
+    if hi < 200 or not paper:  # geen wit papier in beeld: gekleurd of donker artwork blijft zoals het is
+        lo, hi = 0.0, 255.0
+    else:
+        lo = float(min(lo, 30.0)) if lo > 4 else 0.0
+        hi = float(hi) if hi < 251 else 255.0
+    if (hi - lo) < 255 * 0.74:  # nooit meer dan ca. 35 % oprekken; het witpunt gaat voor
+        lo = max(0.0, hi - 255 * 0.74)
+    if lo or hi < 255:
+        notes.append(f"zwartpunt {lo:.0f}, witpunt {hi:.0f}")
+    if not notes:
+        return img, "niets nodig"
+    v = np.arange(256, dtype=np.float32)
+    chans = []
+    for c in range(3):
+        lut = np.clip((v * gains[c] - lo) * 255.0 / (hi - lo), 0, 255).astype(np.uint8)
+        chans.append(cv2.LUT(img[:, :, c], lut))
+    return np.dstack(chans), ", ".join(notes)
+
+
+def enhance(img: np.ndarray, dpi: float, *, do_descreen: bool = True, do_dust: bool = True,
+            do_color: bool = True) -> tuple[np.ndarray, list[list[str]]]:
+    actions: list[list[str]] = []
+    if do_descreen:
+        img, note = descreen(img, dpi)
+        actions.append(["Ontrasterd", note])
+    if do_dust:
+        img, n = remove_dust(img, dpi)
+        actions.append(["Stof en vlekjes", f"{n} vlekje{'' if n == 1 else 's'} weggehaald" if n else "niets gevonden"])
+    if do_color:
+        img, note = color_levels(img)
+        actions.append(["Kleur en contrast", note])
+    return img, actions
+
+
 # ---------------------------------------------------------------- opslaan
 
 def _xmp(meta: dict[str, str]) -> bytes:
@@ -369,7 +476,8 @@ def save_tiff(img: np.ndarray, path: Path, dpi: float, icc: bytes | None, meta: 
 def process(original: Path, archive: Path, *, border_px: int = 3, background=(255, 255, 255),
             expected_mm: tuple[float, float] | None = None, override: dict | None = None,
             warn_angle: float = 5.0, max_auto_angle: float = 15.0, warn_size_mm: float = 3.0,
-            meta: dict[str, str] | None = None, orient=None) -> Result:
+            meta: dict[str, str] | None = None, orient=None, enhance_opts: dict | None = None,
+            default_quarter: int = 1) -> Result:
     """orient(img) -> 1 of 3: kiest de kwartslag als het artwork dwars op de glasplaat lag (bijv. een
     opengeslagen booklet van 240 mm dat alleen in de lengte op een A4-glasplaat past)."""
     img, dpi, icc = load(original)
@@ -385,15 +493,29 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
     elif expected_mm and abs(expected_mm[0] - expected_mm[1]) > 0.1 * max(expected_mm):
         landscape_expected = expected_mm[0] > expected_mm[1]
         if (out.shape[1] > out.shape[0]) != landscape_expected:
-            quarter = orient(out) if orient else 1
+            quarter = orient(out) if orient else default_quarter
     quarter = quarter or 0
     if quarter:
         out = np.ascontiguousarray(np.rot90(out, quarter))
+    actions = [["Rechtgezet", f"{used:+.1f}° gedraaid".replace(".", ",") if abs(used) >= 0.05 else "lag al recht"]]
+    if quarter:
+        actions.append(["Oriëntatie", {1: "kwartslag linksom", 2: "halve slag", 3: "kwartslag rechtsom"}[quarter]])
+    if enhance_opts is not None:
+        out, more = enhance(out, dpi, **enhance_opts)
+    else:
+        more = []
     out = add_border(out, border_px, background)
     save_tiff(out, archive, dpi, icc, meta or {})
     h, w = out.shape[:2]
     inner = (w - 2 * border_px, h - 2 * border_px)
     mm = (round(inner[0] / dpi * 25.4, 1), round(inner[1] / dpi * 25.4, 1))
+    size_note = f"{mm[0]:.1f} × {mm[1]:.1f} mm".replace(".", ",")
+    if expected_mm:
+        ew, eh = expected_mm
+        dev = min(max(abs(mm[0] - ew), abs(mm[1] - eh)), max(abs(mm[0] - eh), abs(mm[1] - ew)))
+        size_note += " · klopt met het formaat" if dev <= warn_size_mm else f" · verwacht {ew:.0f} × {eh:.0f} mm"
+    actions.append(["Bijgesneden op de rand", size_note])
+    actions += more
     warnings: list[str] = []
     if dpi < 590:
         warnings.append(f"Gescand op {dpi:.0f} dpi in plaats van 600: NAPS2-profiel controleren en opnieuw scannen")
@@ -411,10 +533,11 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
             d = min(max(abs(mm[0] - ew), abs(mm[1] - eh)), max(abs(mm[0] - eh), abs(mm[1] - ew)))
             if d > warn_size_mm:
                 warnings.append(f"Formaat {mm[0]:.1f} × {mm[1]:.1f} mm wijkt af van {ew:.0f} × {eh:.0f} mm")
-    return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings, quarter=quarter)
+    return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings, quarter=quarter,
+                  actions=actions)
 
 
-# ---------------------------------------------------------------- Discogs
+# ---------------------------------------------------------------- JPEG-uitvoer (FLAC-tags en Discogs)
 
 def _to_srgb(im: Image.Image) -> Image.Image:
     icc = im.info.get("icc_profile")
@@ -451,9 +574,9 @@ def fold_x(archive: Path, trim: int = 0) -> int:
     return mid
 
 
-def discogs_jpeg(archive: Path, out: Path, *, long_side: int = 1600, quality: int = 88,
-                 max_bytes: int = 4_000_000, box: tuple[int, int, int, int] | None = None,
-                 trim: int = 0, border: int = 0) -> dict:
+def export_jpeg(archive: Path, out: Path, *, long_side: int = 1600, quality: int = 88,
+                max_bytes: int = 4_000_000, box: tuple[int, int, int, int] | None = None,
+                trim: int = 0, border: int = 0, sharpen: bool = True) -> dict:
     """trim: rand van het archiefbeeld die eerst weg gaat; box: uitsnede daarbinnen;
     border: witte rand in px die na het verkleinen om de JPEG komt (blijft dus precies zo breed)."""
     with Image.open(archive) as src:
@@ -467,6 +590,9 @@ def discogs_jpeg(archive: Path, out: Path, *, long_side: int = 1600, quality: in
         f = min(1.0, (long_side - 2 * border) / max(w, h))
         if f < 1:
             im = im.resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS)
+            if sharpen:  # verkleinen maakt iets zachter: licht verscherpen
+                from PIL import ImageFilter
+                im = im.filter(ImageFilter.UnsharpMask(radius=0.8, percent=45, threshold=2))
         if border:
             framed = Image.new("RGB", (im.width + 2 * border, im.height + 2 * border), (255, 255, 255))
             framed.paste(im, (border, border))
@@ -481,6 +607,9 @@ def discogs_jpeg(archive: Path, out: Path, *, long_side: int = 1600, quality: in
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(buf.getvalue())
     return {"file": out.name, "size": list(im.size), "bytes": buf.tell(), "quality": q}
+
+
+discogs_jpeg = export_jpeg  # oude naam
 
 
 def discogs_name(n: int, label: str) -> str:

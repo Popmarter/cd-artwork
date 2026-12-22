@@ -1,4 +1,4 @@
-"""Zelftest zonder scanner: maakt een nep-scan, verwerkt hem, maakt een Discogs-JPEG en leest de tekst.
+"""Zelftest zonder scanner: maakt een nep-scan, past de standaardacties toe en maakt de FLAC- en Discogs-JPEG.
 Gebruik: "CD-Artwork-Scanner.exe" --selftest uitvoer.json  (gebruikt in de build om de installer te controleren)."""
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def run(out_file: str) -> int:
         import numpy as np
         from PIL import Image, ImageDraw, ImageFont
 
-        from cdartwork import imaging, ocr
+        from cdartwork import imaging
 
         t0 = time.time()
         tmp = Path(tempfile.mkdtemp(prefix="cdaw-selftest-"))
@@ -38,14 +38,14 @@ def run(out_file: str) -> int:
         orig = tmp / "orig.tif"
         Image.fromarray(bed).save(orig, dpi=(dpi, dpi), compression="tiff_lzw")
         arch = tmp / "archief.tif"
-        res = imaging.process(orig, arch, border_px=3, expected_mm=(120, 120))
-        jpg = imaging.discogs_jpeg(arch, tmp / "01 Booklet voorkant.jpg")
-        data = ocr.read(arch)
-        text = data["text"]
+        res = imaging.process(orig, arch, border_px=3, expected_mm=(120, 120),
+                              enhance_opts={"do_descreen": True, "do_dust": True, "do_color": True})
+        jpg = imaging.export_jpeg(arch, tmp / "01 Booklet voorkant.jpg", trim=3, border=3)
+        flac = imaging.export_jpeg(arch, tmp / "cover.jpg", long_side=1400, quality=90, max_bytes=1_000_000, trim=3)
         result = {
-            "ok": "Havenlicht" in text and "3:42" in text and abs(abs(res.angle) - 2.5) < 0.3,
-            "angle": res.angle, "size_mm": res.size_mm, "discogs": jpg, "text": text,
-            "engine": ocr.ENGINE_NAME, "seconds": round(time.time() - t0, 1),
+            "ok": abs(abs(res.angle) - 2.5) < 0.3 and len(res.actions) >= 4 and flac["bytes"] <= 1_000_000,
+            "angle": res.angle, "size_mm": res.size_mm, "actions": res.actions, "discogs": jpg, "flac": flac,
+            "seconds": round(time.time() - t0, 1),
         }
     except Exception:  # noqa: BLE001
         result["error"] = traceback.format_exc()

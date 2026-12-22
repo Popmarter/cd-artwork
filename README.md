@@ -1,18 +1,29 @@
 # CD-Artwork-Scanner
 
-Windows-app om het artwork van cd's archiefwaardig te scannen en de tekst erop te lezen.
+Windows-app die je stap voor stap door het scannen van cd-artwork op een flatbedscanner leidt, en elke scan
+automatisch bijsnijdt en verbetert.
 
-**Deel 1, scannen.** Elke scan gaat via [NAPS2](https://www.naps2.com/) met één vast profiel. CD-Artwork-Scanner zet de
-scan daarna automatisch recht, snijdt hem bij, maakt alles buiten het artwork wit en zet er een witte rand van 3 px
-omheen. Van elke scan komt ook een Discogs-klare JPEG in de map `Discogs`.
+1. **Nieuw project.** Vul artiest en titel in (of haal ze op met een Discogs-releasenummer) en kies de verpakking:
+   jewel case, slimline, digipak of kartonnen hoes. De app stelt de lijst onderdelen voor, in scanvolgorde.
+2. **Scannen.** Per onderdeel laat de app op een tekening van de glasplaat zien waar en hoe je het neerlegt. Eén
+   druk op **Scan (F5)** en [NAPS2](https://www.naps2.com/) scant met het vaste profiel.
+3. **Controle.** Op elke scan gaan dezelfde standaardacties los (zie hieronder). Je ziet voor en na naast elkaar,
+   met wat er gedaan is. **Enter** keurt goed en gaat door naar het volgende onderdeel.
+4. **Afronden.** Het project staat in vier mappen klaar. Afgeronde projecten blijven in de lijst: openen om iets bij
+   te scannen, of **opnieuw verwerken** als de standaardacties of uitvoerinstellingen veranderen.
 
-**Deel 2, Discogs-velden.** Gericht op wat je nodig hebt om de juiste releaseversie op Discogs te identificeren:
-Barcode, Label Code, Rights Society, SPARS Code, Price Code, Distribution Code en (bij een Spaanse persing)
-Depósito Legal. Links blader je door alle gescande pagina's (inlay, rug, sticker, booklet); selecteer een pagina en
-klik op **Lees tekst** om die pagina met PaddleOCR PP-OCRv6 (via RapidOCR, volledig offline) te laten lezen en de
-velden ermee te vullen. Klopt een waarde niet, pas hem dan aan in het vak; elk gevonden veld toont met *Bron* waar
-het gevonden is. *Opslaan als txt* schrijft de velden naar `<Titel> - Discogs-velden.txt` — eerst de lijst
-`Veld: waarde`, dan een korte Engelse tekst die zegt op welk onderdeel van het artwork elke code te vinden is.
+## Standaardacties
+
+1. Origineel vastleggen (alleen-lezen, SHA-256, waarschuwing als het geen 600 dpi is)
+2. Oriëntatie (kwartslag als het onderdeel dwars lag; met D draai je zelf, en de app onthoudt de richting)
+3. Rechtzetten
+4. Bijsnijden op de rand van het artwork, met controle van het formaat
+5. Ontrasteren: het drukraster dempen tegen moiré, daarna randen en tekst voorzichtig terug aanscherpen
+6. Stof en vlekjes weg (alleen losse vlekjes tot ca. 0,15 mm, niets wat aan tekst of beeld vastzit)
+7. Kleur en contrast: witbalans op het papier en zwart- en witpunt, begrensd en alleen als er wit papier in beeld is
+8. Uitvoer: archief-TIFF, en per JPEG verkleinen, licht verscherpen en naar sRGB
+
+Ontrasteren, stof en kleur zijn los aan of uit te zetten bij *Standaardacties*.
 
 ## Installeren
 
@@ -40,40 +51,41 @@ Maak dit profiel één keer aan in NAPS2 (de app helpt je bij de eerste scan):
 
 De app geeft zelf `--tiffcomp lzw` mee, dus de originelen zijn verliesvrije TIFF's met LZW-compressie.
 
-**Tip:** leg een vel mat zwart karton op het artwork voordat je de klep sluit. Heeft het artwork zwarte randen, gebruik
-dan wit karton. De app herkent de achtergrondkleur zelf.
-Scan je zonder karton en is het papier bijna even licht als de klep, dan zoekt de app de dunne schaduwranden van het
-papier. Controleer zo'n scan even; met *Kader aanpassen* zet je het kader en de draairichting zelf.
+**Tip:** leg een vel zwart papier op het artwork voordat je de klep sluit. Heeft het artwork zwarte randen, gebruik
+dan wit papier. De app herkent de achtergrondkleur zelf.
+Scan je zonder en is het papier bijna even licht als de klep, dan zoekt de app de dunne schaduwranden van het
+papier. Controleer zo'n scan even; met *Bijsnijden* (C) en *Kwartslag draaien* (D) stel je het zelf bij.
 
-## Mappen per release
+## Mappen per project
 
 Standaard staat het archief in `C:\Users\<naam>\CD Artwork` (instelbaar). Kies geen map in Documenten, Afbeeldingen of
 op het Bureaublad als *Beveiligde mappen* in Windows-beveiliging aanstaat: Windows blokkeert dan CD-Artwork-Scanner en NAPS2.
 
-
 ```
 Artiest - Titel (Jaar) [Catnr]\
-├─ 01 Origineel\   ruwe NAPS2-scans, alleen-lezen, nooit overschreven
-├─ 02 Archief\     rechtgezet, bijgesneden, 3 px wit, TIFF LZW, 600 dpi, XMP-metadata
-├─ Discogs\        JPEG sRGB, langste zijde 1600 px, < 4 MB, genummerd in uploadvolgorde
-├─ Tekst\          <Titel>.txt (UTF-8) en ocr\*.json
+├─ 1 Originelen\   ruwe NAPS2-scans, alleen-lezen, nooit overschreven
+├─ 2 Archief\      met alle standaardacties, TIFF LZW, 600 dpi, kleurprofiel en XMP-metadata
+├─ 3 FLAC-tags\    JPEG sRGB, lange zijde 1400 px, max. 1 MB: cover.jpg, back.jpg, disc.jpg en de rest genummerd
+├─ 4 Discogs\      JPEG sRGB, lange zijde 1600 px, max. 4 MB, genummerd in uploadvolgorde
 ├─ _verwijderd\    verwijderde onderdelen (terug te zetten met Ctrl+Z)
-└─ project.json    manifest met checksums, hoeken, kaders en status
+└─ project.json    manifest met checksums, hoeken, kaders, standaardacties en status
 ```
+
+Projecten van eerdere versies (met `01 Origineel`, `02 Archief` en `Discogs`) worden bij openen omgezet naar deze
+indeling.
 
 ## Sneltoetsen
 
 | Toets | Actie |
 |---|---|
 | F5 | Scannen |
+| Enter | Goedkeuren en door naar het volgende onderdeel |
 | R | Opnieuw scannen |
-| A | Akkoord met een gecontroleerde scan (geel wordt groen) |
-| ← → | Vorig / volgend onderdeel |
-| 1 2 3 | Origineel, verwerkt, Discogs |
+| C | Bijsnijden (handmatig kader) |
+| D | Kwartslag draaien |
+| ↑ ↓ | Vorig / volgend onderdeel |
 | Delete / Ctrl+Z | Onderdeel verwijderen / terugzetten |
-| Tab | Volgende twijfel |
-| Ctrl+Enter | Goedkeuren |
-| Ctrl+E | Exporteren |
+| Ctrl+N | Nieuw project |
 
 ## Zelf bouwen
 
@@ -90,4 +102,4 @@ De installer wordt gebouwd door GitHub Actions (`.github/workflows/build.yml`) b
 
 ## Techniek
 
-Python, PySide6 (Qt), OpenCV, Pillow, RapidOCR met de PaddleOCR-modellen op ONNX Runtime, ZXing-cpp voor de barcode.
+Python, PySide6 (Qt) in Fluent 2-stijl, OpenCV, Pillow. Alles werkt offline.

@@ -1,4 +1,4 @@
-"""Dialogen: nieuwe release, instellingen, NAPS2-profiel en handmatig kader."""
+"""Dialogen: NAPS2-profiel instellen en handmatig kader."""
 from __future__ import annotations
 
 import subprocess
@@ -8,181 +8,13 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPen
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-                               QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
+                               QPushButton, QVBoxLayout)
 
 from cdartwork import imaging, naps2
 from cdartwork.config import Settings
-from cdartwork.discogs_api import fetch_release
-from cdartwork.parts import BOOKLET_TYPES
-from cdartwork.project import Release
+from cdartwork.ui import theme
 from cdartwork.ui.widgets import ImageView
-
-
-class NewReleaseDialog(QDialog):
-    def __init__(self, settings: Settings, parent=None):
-        super().__init__(parent)
-        self.settings = settings
-        self.setWindowTitle("Nieuwe release")
-        self.setMinimumWidth(520)
-        lay = QVBoxLayout(self)
-
-        top = QHBoxLayout()
-        self.discogs = QLineEdit(placeholderText="Discogs-releasenummer of link (optioneel)")
-        fetch = QPushButton("Ophalen")
-        fetch.clicked.connect(self.fetch)
-        top.addWidget(self.discogs, 1)
-        top.addWidget(fetch)
-        lay.addLayout(top)
-        self.info = QLabel("")
-        self.info.setStyleSheet("color:#9097a3;")
-        lay.addWidget(self.info)
-
-        form = QFormLayout()
-        self.artist, self.title, self.year = QLineEdit(), QLineEdit(), QLineEdit()
-        self.label, self.catno = QLineEdit(), QLineEdit()
-        form.addRow("Artiest", self.artist)
-        form.addRow("Titel", self.title)
-        form.addRow("Jaar", self.year)
-        form.addRow("Label", self.label)
-        form.addRow("Catalogusnummer", self.catno)
-        lay.addLayout(form)
-
-        box = QGroupBox("Wat ga je scannen")
-        g = QFormLayout(box)
-        self.btype = QComboBox()
-        for k, v in BOOKLET_TYPES.items():
-            self.btype.addItem(v, k)
-        self.btype.setCurrentIndex(3)
-        self.pages = QSpinBox(minimum=4, maximum=96, singleStep=4, value=8)
-        self.btype.currentIndexChanged.connect(lambda: self.pages.setEnabled(self.btype.currentData() == "stapled"))
-        self.inlay = QCheckBox("Inlay (achterkant met ruggen en binnenkant)")
-        self.inlay.setChecked(True)
-        self.obi = QCheckBox("Obi-strip")
-        g.addRow("Booklet", self.btype)
-        g.addRow("Aantal pagina's", self.pages)
-        g.addRow("", self.inlay)
-        g.addRow("", self.obi)
-        lay.addWidget(box)
-
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Aanmaken")
-        bb.accepted.connect(self.check)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-        self.tracklist: list[str] = []
-        self.ean = ""
-        self.rid = ""
-
-    def fetch(self):
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            r = fetch_release(self.discogs.text())
-        except Exception as e:  # noqa: BLE001
-            QApplication.restoreOverrideCursor()
-            self.info.setText(f"Ophalen mislukt: {e}")
-            return
-        QApplication.restoreOverrideCursor()
-        self.artist.setText(r.artist)
-        self.title.setText(r.title)
-        self.year.setText(r.year)
-        self.label.setText(r.label)
-        self.catno.setText(r.catno)
-        self.tracklist, self.ean, self.rid = r.tracklist, r.ean, r.discogs_id
-        self.info.setText(f"Opgehaald: {len(r.tracklist)} tracks" + (f", EAN {r.ean}" if r.ean else ""))
-
-    def check(self):
-        if not self.artist.text().strip() or not self.title.text().strip():
-            QMessageBox.information(self, "Nieuwe release", "Vul minstens artiest en titel in.")
-            return
-        self.accept()
-
-    def result_values(self) -> tuple[Release, str, int, bool, bool]:
-        rel = Release(artist=self.artist.text().strip(), title=self.title.text().strip(), year=self.year.text().strip(),
-                      label=self.label.text().strip(), catno=self.catno.text().strip(), discogs_id=self.rid,
-                      ean=self.ean, tracklist=self.tracklist)
-        return rel, self.btype.currentData(), self.pages.value(), self.inlay.isChecked(), self.obi.isChecked()
-
-
-class SettingsDialog(QDialog):
-    def __init__(self, s: Settings, parent=None):
-        super().__init__(parent)
-        self.s = s
-        self.setWindowTitle("Instellingen")
-        self.setMinimumWidth(560)
-        lay = QVBoxLayout(self)
-        form = QFormLayout()
-        self.root = self._path_row(s.archive_root, folder=True)
-        self.console = self._path_row(s.naps2_console, folder=False)
-        self.profile = QLineEdit(s.naps2_profile)
-        self.use_profile = QCheckBox("NAPS2-profiel gebruiken (anders vaste instellingen: WIA, glasplaat, 600 dpi, kleur)")
-        self.use_profile.setChecked(s.naps2_use_profile)
-        self.border = QSpinBox(minimum=0, maximum=50, value=s.border_px, suffix=" px")
-        self.long = QSpinBox(minimum=600, maximum=5000, singleStep=100, value=s.discogs_long_side, suffix=" px")
-        self.quality = QSpinBox(minimum=50, maximum=100, value=s.discogs_quality)
-        self.maxmb = QDoubleSpinBox(minimum=0.5, maximum=20, singleStep=0.5, value=s.discogs_max_bytes / 1_000_000, suffix=" MB")
-        self.split = QCheckBox("Spreads op Discogs als losse pagina's")
-        self.split.setChecked(s.discogs_split)
-        self.thr = QSpinBox(minimum=50, maximum=99, value=round(s.ocr_threshold * 100), suffix=" %")
-        form.addRow("Archiefmap", self.root[0])
-        form.addRow("NAPS2.Console.exe", self.console[0])
-        form.addRow("NAPS2-profiel", self.profile)
-        form.addRow("", self.use_profile)
-        form.addRow("Witte rand", self.border)
-        form.addRow("Discogs: langste zijde", self.long)
-        form.addRow("Discogs: JPEG-kwaliteit", self.quality)
-        form.addRow("Discogs: maximaal", self.maxmb)
-        form.addRow("", self.split)
-        form.addRow("OCR-twijfelgrens", self.thr)
-        lay.addLayout(form)
-        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        bb.accepted.connect(self.save)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-
-    def _path_row(self, value: str, folder: bool):
-        w = QHBoxLayout()
-        edit = QLineEdit(value)
-        b = QPushButton("Bladeren…")
-
-        def pick():
-            if folder:
-                p = QFileDialog.getExistingDirectory(self, "Kies map", edit.text())
-            else:
-                p, _ = QFileDialog.getOpenFileName(self, "Kies NAPS2.Console.exe", edit.text(), "NAPS2.Console.exe (*.exe)")
-            if p:
-                edit.setText(p)
-        b.clicked.connect(pick)
-        w.addWidget(edit, 1)
-        w.addWidget(b)
-        from PySide6.QtWidgets import QWidget
-        holder = QWidget()
-        holder.setLayout(w)
-        w.setContentsMargins(0, 0, 0, 0)
-        return holder, edit
-
-    def save(self):
-        s = self.s
-        root = self.root[1].text().strip()
-        from cdartwork.config import can_write
-        if root != s.archive_root and not can_write(root):
-            QMessageBox.warning(self, "Archiefmap", f"CD-Artwork-Scanner kan niet schrijven in:\n{root}\n\nKies een andere map. "
-                                "Documenten, Afbeeldingen en Bureaublad worden vaak geblokkeerd door "
-                                "'Beveiligde mappen' in Windows-beveiliging.")
-            return
-        s.archive_root = root
-        s.naps2_console = self.console[1].text().strip()
-        s.naps2_profile = self.profile.text().strip() or s.naps2_profile
-        s.naps2_use_profile = self.use_profile.isChecked()
-        s.border_px = self.border.value()
-        s.discogs_long_side = self.long.value()
-        s.discogs_quality = self.quality.value()
-        s.discogs_max_bytes = int(self.maxmb.value() * 1_000_000)
-        s.discogs_split = self.split.isChecked()
-        s.ocr_threshold = self.thr.value() / 100
-        s.save()
-        self.accept()
 
 
 class ProfileDialog(QDialog):
@@ -202,15 +34,15 @@ class ProfileDialog(QDialog):
         grid = QGridLayout()
         for i, (k, v) in enumerate(naps2.PROFILE_SETTINGS):
             a, b = QLabel(k), QLabel(v)
-            a.setStyleSheet("color:#9097a3;")
+            a.setStyleSheet(f"color:{theme.MUTED};")
             b.setTextInteractionFlags(Qt.TextSelectableByMouse)
             grid.addWidget(a, i, 0)
             grid.addWidget(b, i, 1)
         lay.addLayout(grid)
-        tip = QLabel("Tip: leg een vel mat zwart karton op het artwork voordat je de klep sluit. Heeft het artwork zelf "
-                     "zwarte randen, gebruik dan wit karton. De app herkent de achtergrond automatisch.")
+        tip = QLabel("Tip: leg een vel zwart papier op het artwork voordat je de klep sluit. Heeft het artwork zelf "
+                     "zwarte randen, gebruik dan wit papier. De app herkent de achtergrond automatisch.")
         tip.setWordWrap(True)
-        tip.setStyleSheet("color:#9097a3;")
+        tip.setStyleSheet(f"color:{theme.MUTED};")
         lay.addWidget(tip)
         row = QHBoxLayout()
         open_b = QPushButton("NAPS2 openen")
@@ -256,9 +88,9 @@ class _CropView(ImageView):
 
     def set_rect(self, r: QRectF):
         if self.rect_item is None:
-            self.rect_item = self.scene().addRect(r, QPen(QColor("#ff4b2b"), 0))
+            self.rect_item = self.scene().addRect(r, QPen(QColor(theme.BRAND), 0))
             self.rect_item.setZValue(10)
-            pen = QPen(QColor("#ff4b2b"))
+            pen = QPen(QColor(theme.BRAND))
             pen.setWidth(2)
             pen.setCosmetic(True)
             self.rect_item.setPen(pen)
@@ -303,7 +135,7 @@ class CropDialog(QDialog):
         self._turn_text()
         top.addWidget(self.turn)
         hint = QLabel("Sleep met de muis een kader om het artwork. Alles buiten het kader valt weg.")
-        hint.setStyleSheet("color:#9097a3;")
+        hint.setStyleSheet(f"color:{theme.MUTED};")
         top.addWidget(hint, 1)
         lay.addLayout(top)
         self.view = _CropView()

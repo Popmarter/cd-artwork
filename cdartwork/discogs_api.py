@@ -28,15 +28,7 @@ def fetch_release(release_id: str, token: str = "") -> Release:
         (re.sub(r" \(\d+\)$", "", a.get("anv") or a.get("name", "")) + (f" {a['join']}" if a.get("join") and a["join"] != "," else ""))
         for a in d.get("artists", [])).strip()
     labels = d.get("labels", [])
-    ean = ""
-    for ident in d.get("identifiers", []):
-        if ident.get("type") == "Barcode":
-            digits = re.sub(r"\D", "", ident.get("value", ""))
-            if len(digits) in (8, 12, 13):
-                ean = digits
-                break
-    tracks = [t.get("title", "") for t in d.get("tracklist", []) if t.get("type_") == "track"]
     return Release(
         artist=artist, title=d.get("title", ""), year=str(d.get("year") or ""),
         label=re.sub(r" \(\d+\)$", "", labels[0]["name"]) if labels else "",
-        catno=labels[0].get("catno", "") if labels else "", discogs_id=rid, ean=ean, tracklist=tracks)
+        catno=labels[0].get("catno", "") if labels else "", discogs_id=rid)

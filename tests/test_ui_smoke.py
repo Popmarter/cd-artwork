@@ -1,6 +1,5 @@
-"""Doorloopt de app zonder scherm: release maken, scan verwerken, tekst lezen en velden opslaan."""
+"""Doorloopt de app zonder scherm: project maken, scans verwerken, goedkeuren, afronden en opnieuw verwerken."""
 import os
-import shutil
 import time
 
 import pytest
@@ -11,9 +10,8 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from cdartwork import inlay  # noqa: E402
 from cdartwork.config import Settings  # noqa: E402
-from cdartwork.project import Release  # noqa: E402
+from cdartwork.parts import checklist  # noqa: E402
 from tests.test_core import make_scan  # noqa: E402
 
 
@@ -27,12 +25,17 @@ def wait(app, cond, timeout=120):
     return False
 
 
+def shot(w, name, tmp_path):
+    QApplication.processEvents()
+    out = os.environ.get("CDAW_SHOTS")
+    w.grab().save(os.path.join(out or str(tmp_path), name))
+
+
 def test_full_flow(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     app = QApplication.instance() or QApplication([])
     from cdartwork.ui import theme
-    from cdartwork.ui.main_window import MainWindow
-    from cdartwork.project import Project
+    from cdartwork.ui.main_window import FINISH, HOME, NEW, SCAN, MainWindow
     theme.apply(app)
     s = Settings()
     s.archive_root = str(tmp_path / "archief")
@@ -40,56 +43,69 @@ def test_full_flow(tmp_path, monkeypatch):
     w = MainWindow()
     w.resize(1360, 860)
     w.show()
-    prj = Project.create(tmp_path / "archief", Release(artist="Lotte Verbeek", title="Havenlicht", year="2003"),
-                         "single", 2, True, False)
-    w.load_project(prj.folder, prj)
-    assert w.stack.currentIndex() == 1 and w.scan_tab.list.count() == 4
-    # twee onderdelen 'scannen' door een originele scan klaar te zetten
-    for p in prj.parts[:2]:
-        make_scan(prj.original(p), 3.0, dpi=300)
-        prj.state(p).status = "processing"
+    assert w.stack.currentIndex() == HOME
+    shot(w, "1-projecten-leeg.png", tmp_path)
+
+    # nieuw project via het formulier
+    w.new_project()
+    assert w.stack.currentIndex() == NEW
+    np_ = w.new_page
+    np_.artist.setText("Havenlicht")
+    np_.title.setText("Noorderzon")
+    np_.catno.setText("GOLF 017")
+    np_.pages.setValue(2)
+    assert [c.isChecked() for c in np_.checks] == [True] * 5
+    np_.checks[3].setChecked(False)  # inlay binnenkant is er niet
+    shot(w, "2-nieuw-project.png", tmp_path)
+    np_.start.click()
+    assert w.stack.currentIndex() == SCAN
+    prj = w.prj
+    assert [p.label for p in prj.parts] == ["Booklet voorkant", "Booklet achterkant", "Inlay achterkant",
+                                            "Disc (label)"]
+    assert prj.folder.name == "Havenlicht - Noorderzon [GOLF 017]"
+    shot(w, "3-scannen.png", tmp_path)
+
+    # 'scannen': originele scans klaarzetten en verwerken
+    for p in prj.parts:
+        mm = p.expected_mm
+        make_scan(prj.original(p), 2.0, dpi=300, w_mm=mm[0], h_mm=mm[1])
         w.enqueue_process(p)
-    assert wait(app, lambda: not w.pending and w.worker.pending() == 0 and len(w.discogs_map) == 2)
-    for p in prj.parts[:2]:
-        assert prj.state(p).status in ("ok", "check")
-        assert prj.archive(p).exists()
-        assert prj.state(p).ocr_status == "none"  # tekst wordt pas op aanvraag gelezen
-    assert len(list((prj.folder / "Discogs").glob("*.jpg"))) == 2
-    w.scan_tab.list.setCurrentRow(0)
-    w.scan_tab.grab().save(str(tmp_path / "scan.png"))
-    # akkoord na controle: een onderdeel met waarschuwing wordt groen
-    st0 = prj.state(prj.parts[0])
-    st0.status, st0.warnings = "check", ["testwaarschuwing"]
-    w.scan_tab.refresh(prj.parts[0].id)
-    assert not w.scan_tab.accept_btn.isHidden()
-    w.scan_tab.accept_btn.click()
-    assert st0.status == "ok" and st0.checked and w.scan_tab.accept_btn.isHidden()
-    assert "(akkoord)" in w.scan_tab.checks.text()
-    # tabblad 2: per bron op aanvraag de tekst lezen, velden opslaan
-    w.set_tab(2)
+    assert wait(app, lambda: not w.pending and w.worker.pending() == 0 and len(w.outputs) == 4)
+    assert all(prj.state(p).status == "review" for p in prj.parts)
+    assert sorted(f.name for f in (prj.folder / "3 FLAC-tags").glob("*.jpg")) == [
+        "01 Booklet achterkant.jpg", "back.jpg", "cover.jpg", "disc.jpg"]
+    assert len(list((prj.folder / "4 Discogs").glob("*.jpg"))) == 4
+    w.show_scan(prj.parts[0].id)
     app.processEvents()
-    tab = w.fields_tab
-    assert tab.src_list.count() == 2
-    for i in range(tab.src_list.count()):
-        tab.src_list.setCurrentRow(i)
-        tab.read_selected()
-        assert wait(app, lambda: not w.pending, 5)
-    tab.grab().save(str(tmp_path / "fields.png"))
-    out = os.environ.get("CDAW_SHOTS")
-    if out:
-        for f in ("scan.png", "fields.png"):
-            shutil.copy(tmp_path / f, os.path.join(out, f))
-    assert all(prj.state(p).ocr_status == "read" for p in prj.parts[:2])
-    tab.save()
-    assert inlay.fields_txt_path(prj).exists()
-    # alle gescande bronnen gelezen: volledige export kan zonder waarschuwing
-    w.export()
-    assert wait(app, lambda: prj.text_file().exists(), 5)
-    txt = prj.text_file().read_text(encoding="utf-8")
-    assert "== Booklet voorkant ==" in txt and "Havenlicht" in txt and "NIET GECONTROLEERD" not in txt
+    assert w.scan_page.modes.currentIndex() == 2  # controle
+    assert "Rechtgezet" in w.scan_page.actions_l.itemAt(1).layout().itemAt(1).layout().itemAt(0).widget().text()
+    shot(w, "4-controle.png", tmp_path)
+
+    # goedkeuren tot het einde
+    for _ in prj.parts:
+        w.scan_page.approve()
+        app.processEvents()
+    assert prj.finished and w.stack.currentIndex() == FINISH
+    shot(w, "5-afronden.png", tmp_path)
+
     # verwijderen en terugzetten
-    w.delete_part(prj.parts[0])
+    w.show_scan(prj.parts[1].id)
+    w.delete_part(prj.parts[1])
     assert len(prj.parts) == 3
     w.undo_delete()
-    assert len(prj.parts) == 4 and prj.archive(prj.parts[0]).exists()
+    assert len(prj.parts) == 4 and prj.archive(prj.parts[1]).exists()
+
+    # projectenlijst en opnieuw verwerken
+    w.show_home()
+    assert w.home.projects.table.rowCount() == 1
+    shot(w, "1-projecten.png", tmp_path)
+    w.reprocess_project(prj.folder)
+    assert wait(app, lambda: not w.pending and w.worker.pending() == 0)
+    assert prj.finished
+    w.show_home(page=1)
+    shot(w, "6-standaardacties.png", tmp_path)
     w.close()
+
+
+def test_checklist_used_by_new_project():
+    assert len(checklist("jewel", 2)) == 5

@@ -1,4 +1,4 @@
-"""Herbruikbare widgets: beeldweergave, melding, rij in de onderdelenlijst en de achtergrondwachtrij."""
+"""Herbruikbare widgets: beeldweergave, melding, kaart, label, glasplaat-tekening en de achtergrondwachtrij."""
 from __future__ import annotations
 
 import queue
@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QIcon, QImage, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFrame, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
-                               QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget)
+                               QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from cdartwork.ui import theme
 
@@ -114,7 +114,7 @@ class ImageView(QGraphicsView):
             return
         painter.save()
         painter.resetTransform()
-        painter.setPen(QColor("#c8ccd4"))
+        painter.setPen(QColor(theme.MUTED))
         f = painter.font()
         f.setPointSize(11)
         painter.setFont(f)
@@ -166,57 +166,8 @@ class Toast(QFrame):
         self.timer.start(ms if not action else max(ms, 7000))
 
 
-STATUS_TEXT = {"todo": "Nog scannen", "scanning": "Scannen…", "processing": "Verwerken…", "ok": "Verwerkt",
-               "check": "Controleren", "error": "Fout"}
-STATUS_COLOR = {"todo": "#4a4f58", "scanning": theme.ACCENT, "processing": theme.ACCENT, "ok": theme.OK,
-                "check": theme.WARN, "error": "#d23b3b"}
-
-
-class PartRow(QWidget):
-    delete_clicked = Signal(str)
-
-    def __init__(self, part_id: str, label: str, status: str, icon: QIcon, ocr_status: str = ""):
-        super().__init__()
-        self.part_id = part_id
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(6, 4, 2, 4)
-        lay.setSpacing(9)
-        th = QLabel()
-        th.setFixedSize(38, 38)
-        th.setAlignment(Qt.AlignCenter)
-        th.setStyleSheet("background:#30343b;border-radius:3px;")
-        if not icon.isNull():
-            th.setPixmap(icon.pixmap(38, 38))
-        lay.addWidget(th)
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        name = QLabel(label)
-        sub_txt = STATUS_TEXT.get(status, status)
-        if ocr_status == "read":
-            sub_txt += " · tekst ✓"
-        sub = QLabel(sub_txt)
-        sub.setProperty("muted", True)
-        sub.setStyleSheet(f"color:{theme.MUTED};font-size:9pt;")
-        col.addWidget(name)
-        col.addWidget(sub)
-        lay.addLayout(col, 1)
-        dot = QLabel()
-        dot.setFixedSize(9, 9)
-        dot.setStyleSheet(f"background:{STATUS_COLOR.get(status, '#4a4f58')};border-radius:4px;")
-        lay.addWidget(dot)
-        self.del_btn = QToolButton()
-        self.del_btn.setText("🗑")
-        self.del_btn.setToolTip("Verwijderen (Delete)")
-        self.del_btn.setStyleSheet(f"color:{theme.MUTED};font-size:11pt;")
-        self.del_btn.clicked.connect(lambda: self.delete_clicked.emit(self.part_id))
-        lay.addWidget(self.del_btn)
-
-    def sizeHint(self):
-        return QSize(220, 50)
-
-
 class Worker(QThread):
-    """Eén wachtrij voor zwaar werk (verwerken, OCR, Discogs), zodat scannen nooit hoeft te wachten."""
+    """Eén wachtrij voor zwaar werk (verwerken, uitvoermappen), zodat scannen nooit hoeft te wachten."""
     done = Signal(str, str, object, str)  # soort, part_id, resultaat, foutmelding
     busy = Signal(int)
 
@@ -252,3 +203,192 @@ class Worker(QThread):
             self.active = False
             self.done.emit(kind, pid, res, err)
             self.busy.emit(self.q.qsize())
+
+
+# ---------------------------------------------------------------- bouwstenen
+
+def card(margins=(20, 18, 20, 18), spacing: int = 12) -> tuple[QFrame, QVBoxLayout]:
+    f = QFrame(objectName="card")
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(*margins)
+    lay.setSpacing(spacing)
+    return f, lay
+
+
+def label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
+    lb = QLabel(text)
+    if name:
+        lb.setObjectName(name)
+    lb.setWordWrap(wrap)
+    return lb
+
+
+BADGES = {
+    "todo": ("Nog scannen", "#F5F5F5", theme.MUTED),
+    "scanning": ("Scannen…", theme.BRAND_BG, theme.BRAND_FG),
+    "processing": ("Verwerken…", theme.BRAND_BG, theme.BRAND_FG),
+    "review": ("Controleren", theme.WARN_BG, theme.WARN),
+    "ok": ("Goedgekeurd", theme.OK_BG, theme.OK),
+    "error": ("Fout", theme.DANGER_BG, theme.DANGER),
+    "busy": ("Bezig", theme.WARN_BG, theme.WARN),
+    "done": ("Afgerond", theme.OK_BG, theme.OK),
+}
+
+
+def badge(kind: str, text: str = "") -> QLabel:
+    t, bg, fg = BADGES.get(kind, BADGES["todo"])
+    lb = QLabel(text or t)
+    lb.setStyleSheet(f"background:{bg};color:{fg};border-radius:10px;padding:2px 9px;font-size:9pt;")
+    lb.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+    return lb
+
+
+def line_icon(kind: str, color: str = theme.INK, size: int = 16) -> QIcon:
+    """Eenvoudige lijn-iconen in Fluent-stijl, getekend zodat er geen icoonbestanden nodig zijn."""
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(2 * size / 16, 2 * size / 16)
+    pen = QPen(QColor(color), 1.3)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    if kind == "grid":
+        for x, y in ((2, 2), (9, 2), (2, 9), (9, 9)):
+            p.drawRoundedRect(QRectF(x, y, 5, 5), 1, 1)
+    elif kind == "sliders":
+        for y, x in ((4, 5), (8, 11), (12, 7)):
+            p.drawLine(QPointF(2, y), QPointF(14, y))
+            p.setBrush(QColor(theme.WINDOW))
+            p.drawEllipse(QPointF(x, y), 1.6, 1.6)
+            p.setBrush(Qt.NoBrush)
+    elif kind == "plus":
+        p.drawLine(QPointF(8, 3), QPointF(8, 13))
+        p.drawLine(QPointF(3, 8), QPointF(13, 8))
+    elif kind == "folder":
+        from PySide6.QtGui import QPolygonF
+        p.drawPolygon(QPolygonF([QPointF(1.5, 4), QPointF(6, 4), QPointF(7.5, 5.5), QPointF(14.5, 5.5),
+                                 QPointF(14.5, 13), QPointF(1.5, 13)]))
+    elif kind == "redo":
+        p.drawArc(QRectF(3, 3, 10, 10), 30 * 16, 300 * 16)
+        p.drawLine(QPointF(13, 2), QPointF(13, 5.5))
+        p.drawLine(QPointF(13, 5.5), QPointF(9.5, 5.5))
+    elif kind == "back":
+        p.drawLine(QPointF(10, 3), QPointF(5, 8))
+        p.drawLine(QPointF(5, 8), QPointF(10, 13))
+    elif kind == "scanner":
+        p.drawRoundedRect(QRectF(1.5, 6, 13, 7), 1.5, 1.5)
+        p.drawLine(QPointF(3.5, 6), QPointF(3.5, 3.5))
+        p.drawLine(QPointF(3.5, 3.5), QPointF(12.5, 3.5))
+        p.drawLine(QPointF(12.5, 3.5), QPointF(12.5, 6))
+        p.drawLine(QPointF(4.5, 9.5), QPointF(11.5, 9.5))
+    elif kind == "check":
+        p.drawLine(QPointF(3.5, 8.5), QPointF(6.5, 11.5))
+        p.drawLine(QPointF(6.5, 11.5), QPointF(12.5, 4.5))
+    elif kind == "rotate":
+        p.drawArc(QRectF(3, 3, 10, 10), 90 * 16, 270 * 16)
+        p.drawLine(QPointF(8, 3), QPointF(10.5, 1))
+        p.drawLine(QPointF(8, 3), QPointF(10.5, 5))
+    elif kind == "crop":
+        p.drawLine(QPointF(4, 1.5), QPointF(4, 12))
+        p.drawLine(QPointF(4, 12), QPointF(14.5, 12))
+        p.drawLine(QPointF(1.5, 4), QPointF(12, 4))
+        p.drawLine(QPointF(12, 4), QPointF(12, 14.5))
+    p.end()
+    pm.setDevicePixelRatio(2)
+    return QIcon(pm)
+
+
+class StatusDot(QLabel):
+    """Rondje met vinkje, nummer of leeg, voor de stappenlijst."""
+
+    def __init__(self, text: str, state: str):
+        super().__init__(text)
+        self.setFixedSize(24, 24)
+        self.setAlignment(Qt.AlignCenter)
+        styles = {
+            "ok": f"background:{theme.OK};color:white;border-radius:12px;font-weight:600;",
+            "now": f"background:{theme.BRAND};color:white;border-radius:12px;font-weight:600;",
+            "review": f"background:{theme.WARN_BG};color:{theme.WARN};border:1px solid #E8B89A;border-radius:12px;"
+                      "font-weight:600;",
+            "error": f"background:{theme.DANGER};color:white;border-radius:12px;font-weight:600;",
+            "todo": f"background:white;color:{theme.MUTED};border:1px solid #8A8A8A;border-radius:12px;",
+        }
+        self.setStyleSheet(styles.get(state, styles["todo"]) + "font-size:9pt;")
+
+
+class GlassDiagram(QWidget):
+    """Bovenaanzicht van de glasplaat (het scanvlak van het NAPS2-profiel) met de plek waar het onderdeel komt."""
+
+    def __init__(self, glass_mm=(260.0, 160.0)):
+        super().__init__()
+        self.glass = glass_mm
+        self.item_mm: tuple[float, float] | None = None
+        self.label = ""
+        self.round = False
+        self.setMinimumSize(420, 280)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_item(self, size_mm, label: str, round_: bool = False):
+        self.item_mm = size_mm
+        self.label = label
+        self.round = round_
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        gw, gh = self.glass
+        pad = 28
+        f = min((self.width() - 2 * pad) / gw, (self.height() - 2 * pad - 10) / gh)
+        W, H = gw * f, gh * f
+        x0, y0 = (self.width() - W) / 2, max(pad + 6, (self.height() - H) / 2)
+        glass = QRectF(x0, y0, W, H)
+        p.setPen(QPen(QColor("#9AA3AD"), 2))
+        p.setBrush(QColor("#E9ECEF"))
+        p.drawRoundedRect(glass, 6, 6)
+        # hoekmarkering linksboven
+        red = QPen(QColor(theme.DANGER), 3)
+        p.setPen(red)
+        p.drawLine(QPointF(x0, y0 + 22), QPointF(x0, y0))
+        p.drawLine(QPointF(x0, y0), QPointF(x0 + 22, y0))
+        p.setPen(QColor(theme.INK2))
+        fnt = p.font()
+        fnt.setPointSizeF(8.5)
+        p.setFont(fnt)
+        p.drawText(QRectF(x0, y0 - 24, W, 18), Qt.AlignLeft | Qt.AlignVCenter, "◤ hoekmarkering van de scanner")
+        if self.item_mm:
+            iw, ih = self.item_mm
+            r = QRectF(x0 + 6, y0 + 6, min(iw, gw - 4) * f, min(ih, gh - 4) * f)
+            pen = QPen(QColor(theme.BRAND), 2, Qt.DashLine)
+            p.setPen(pen)
+            p.setBrush(QColor(15, 108, 189, 22))
+            if self.round:
+                p.drawEllipse(r)
+            else:
+                p.drawRect(r)
+            p.setPen(QColor(theme.BRAND_FG))
+            fnt.setPointSizeF(10)
+            fnt.setBold(True)
+            p.setFont(fnt)
+            p.drawText(r.adjusted(0, -10, 0, -10), Qt.AlignCenter, self.label)
+            fnt.setBold(False)
+            fnt.setPointSizeF(9)
+            p.setFont(fnt)
+            dims = f"{iw:.0f} × {ih:.0f} mm" if not self.round else f"Ø {iw:.0f} mm"
+            p.drawText(r.adjusted(0, 16, 0, 16), Qt.AlignCenter, dims)
+        p.end()
+
+
+class FlowLayoutRow(QWidget):
+    """Rij knoppen die niet uitrekt."""
+
+    def __init__(self, widgets: list[QWidget], spacing: int = 8):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(spacing)
+        for w in widgets:
+            lay.addWidget(w)
+        lay.addStretch(1)

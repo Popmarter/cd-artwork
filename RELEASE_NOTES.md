@@ -1,3 +1,15 @@
+**0.5.0** — make-over: terug naar de kern
+- Nieuw ontwerp in Fluent 2-stijl (Windows 11), met vijf schermen: Projecten, Nieuw project, Scannen, Controle en
+  Afronden, plus Standaardacties met de instellingen.
+- De app neemt je bij de hand: kies de verpakking (jewel case, slimline, digipak, kartonnen hoes) en de app stelt de
+  onderdelen voor; per onderdeel zie je op een tekening van de glasplaat waar en hoe je het neerlegt.
+- Vaste standaardacties op elke scan: rechtzetten, bijsnijden, ontrasteren, stof en vlekjes weg, kleur en contrast.
+  In de controle zie je voor en na naast elkaar, met wat er per actie gedaan is.
+- Vier mappen per project: 1 Originelen, 2 Archief, 3 FLAC-tags (nieuw: cover.jpg, back.jpg, disc.jpg) en 4 Discogs.
+  Oude projecten worden bij openen omgezet.
+- Afgeronde projecten blijven in de lijst: openen om bij te scannen, of opnieuw verwerken vanaf de originelen.
+- Tekst lezen (OCR) en de Discogs-velden zijn eruit; de app is daardoor ook veel kleiner.
+
 **0.4.5**
 - Price Code: "PY" (o.a. Polydor/BMG Ariola) wordt nu ook herkend, naast PM/PD/PL/MC/TB.
 

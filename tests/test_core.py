@@ -7,10 +7,8 @@ import pytest
 from PIL import Image
 
 from cdartwork import imaging
-from cdartwork.export import UNCHECKED, build_text, export_txt
 from cdartwork.parts import checklist, next_spread
-from cdartwork.project import ARCH, ORIG, Project, Release
-from cdartwork.textnorm import normalize
+from cdartwork.project import ORIG, Project, Release
 
 
 def make_scan(path: Path, angle: float, w_mm=120.0, h_mm=120.0, dpi=300, bed=(260, 160), corner_round=0):
@@ -102,18 +100,23 @@ def test_discogs_jpeg(tmp_path):
 
 
 def test_checklist_counts():
-    assert len([p for p in checklist("stapled", 12, inlay=False)]) == 7
-    labels = [p.label for p in checklist("stapled", 8)]
+    labels = [p.label for p in checklist("jewel", 8)]
     assert labels == ["Booklet voorkant", "Booklet p. 02–03", "Booklet p. 04–05", "Booklet p. 06–07",
-                      "Booklet achterkant", "Inlay achterkant", "Inlay binnenkant"]
-    assert len(checklist("folded4", 4, inlay=False)) == 3
-    sp, pos = next_spread(checklist("stapled", 8))
+                      "Booklet achterkant", "Inlay achterkant", "Inlay binnenkant", "Disc (label)"]
+    assert len(checklist("jewel", 12, disc=False)) == 9
+    assert [p.kind for p in checklist("jewel", 4, disc=False)] == ["booklet_cover", "booklet_spread",
+                                                                  "booklet_back", "inlay_back", "inlay_inside"]
+    assert [p.kind for p in checklist("slim")] == ["booklet_cover", "booklet_back", "disc"]
+    assert [p.label for p in checklist("digipak", 0, disc=False)] == [
+        "Digipak voorkant", "Digipak achterkant", "Digipak binnenkant links", "Digipak binnenkant rechts"]
+    assert [p.kind for p in checklist("sleeve")] == ["sleeve_front", "sleeve_back", "disc"]
+    sp, pos = next_spread(checklist("jewel", 8))
     assert sp.label == "Booklet p. 08–09" and pos == 4
 
 
 def test_project_delete_undo_renumber(tmp_path):
     prj = Project.create(tmp_path, Release(artist="Lotte Verbeek", title="Havenlicht", year="2003", catno="ZW 0117"),
-                         "stapled", 8, True, False)
+                         checklist("jewel", 8))
     assert prj.folder.name == "Lotte Verbeek - Havenlicht (2003) [ZW 0117]"
     p2 = prj.parts[1]
     for p in prj.parts[:3]:
@@ -130,30 +133,6 @@ def test_project_delete_undo_renumber(tmp_path):
     assert prj.archive(prj.parts[2]).name == "03 booklet p04-05.tif"
     again = Project.load(prj.folder)
     assert [p.label for p in again.parts] == [p.label for p in prj.parts]
-
-
-def test_normalize():
-    assert normalize("ﬁnal “quote” – ‘x’ café") == 'final "quote" - \'x\' café'
-    assert normalize("geschre-\nven") == "geschreven"
-    assert normalize("A -\nB") == "A -\nB"
-    assert "℗" in normalize("℗ & © 2003")
-
-
-def test_export(tmp_path):
-    prj = Project.create(tmp_path, Release(artist="A", title="T", year="2003"), "single", 2, True, False)
-    a, b = prj.parts[2], prj.parts[3]
-    for p, txt, st in ((a, "1. Havenlicht 3:42", "read"), (b, "Credits “x”", "none")):
-        prj.state(p).status = "ok"
-        prj.state(p).ocr_status = st
-        prj.ocr_file(p).write_text(json.dumps({"text": txt}), encoding="utf-8")
-    t = build_text(prj)
-    assert "== Inlay achterkant ==\n1. Havenlicht 3:42" in t
-    assert f"== Inlay binnenkant == {UNCHECKED}" in t and 'Credits "x"' in t
-    out = export_txt(prj)
-    raw = out.read_bytes()
-    assert not raw.startswith(b"\xef\xbb\xbf") and b"\r\n" in raw
-    export_txt(prj)
-    assert any((prj.folder / "Tekst" / "_vervangen").iterdir())
 
 
 def test_archive_root_default_and_migration(tmp_path, monkeypatch):
@@ -225,20 +204,6 @@ def test_naps2_profile_problems(tmp_path, monkeypatch):
     assert naps2.profile_problems("bestaat-niet") == []
 
 
-def test_missing_parts_after_delete():
-    from cdartwork.parts import checklist, missing, position_for
-    parts = checklist("stapled", 8, inlay=True)
-    labels = [p.label for p in parts]
-    assert missing(parts) == []
-    del parts[1]  # Booklet p. 02–03
-    del parts[-2:]  # inlay achter- en binnenkant
-    gone = missing(parts)
-    assert [p.label for p in gone] == ["Booklet p. 02–03", "Inlay achterkant", "Inlay binnenkant"]
-    for p in gone:
-        parts.insert(position_for(p, parts), p)
-    assert [p.label for p in parts] == labels
-
-
 def test_discogs_split_spread_with_border(tmp_path):
     from PIL import Image
     from cdartwork import imaging
@@ -259,3 +224,87 @@ def test_discogs_split_spread_with_border(tmp_path):
         rand = np.concatenate([j[:3].ravel(), j[-3:].ravel(), j[:, :3].ravel(), j[:, -3:].ravel()])
         assert rand.mean() > 250 and rand.min() > 230  # wit, op wat JPEG-ruis bij de overgang na
         assert j[3:-3, 3:-3].mean() < 240  # binnen de rand staat het papier, geen extra wit
+
+
+# ---------------------------------------------------------------- standaardacties
+
+def test_dust_removed_details_kept():
+    img = np.full((400, 400, 3), 200, np.uint8)
+    img[100, 100] = 0  # stofje van 1 px
+    img[200:202, 300:302] = 255 - 200  # stofje van 2 x 2 px
+    cv2.circle(img, (300, 100), 6, (20, 20, 20), -1)  # punt van ruim 0,5 mm: blijft staan
+    cv2.putText(img, "Lk", (40, 320), cv2.FONT_HERSHEY_SIMPLEX, 3, (10, 10, 10), 6)  # tekst blijft heel
+    out, n = imaging.remove_dust(img, 600)
+    assert n == 2
+    assert out[100, 100].min() > 150 and out[200, 300].min() > 150
+    assert out[100, 300].max() < 60
+    assert np.array_equal(out[250:340, 30:200], img[250:340, 30:200])
+
+
+def test_color_levels_bounded():
+    # vergeeld, flets papier met donkere tekst: wordt neutraler en krijgt meer contrast
+    img = np.full((300, 300, 3), (228, 222, 205), np.uint8)
+    img[100:120, 50:250] = (40, 40, 45)
+    out, note = imaging.color_levels(img)
+    paper = out[10, 10].astype(int)
+    assert paper.max() - paper.min() < (228 - 205) and "witpunt" in note
+    # bewust donker artwork wordt niet opgerekt
+    dark = np.full((300, 300, 3), (20, 30, 60), np.uint8)
+    dark[:150] = (60, 40, 30)
+    out2, note2 = imaging.color_levels(dark)
+    assert np.abs(out2.astype(int) - dark.astype(int)).max() <= 1 and note2 == "niets nodig"
+
+
+def test_process_reports_actions(tmp_path):
+    src = tmp_path / "o.tif"
+    make_scan(src, 2.0, dpi=600)
+    res = imaging.process(src, tmp_path / "a.tif", expected_mm=(120, 120),
+                          enhance_opts={"do_descreen": True, "do_dust": True, "do_color": True})
+    names = [a[0] for a in res.actions]
+    assert names == ["Rechtgezet", "Bijgesneden op de rand", "Ontrasterd", "Stof en vlekjes", "Kleur en contrast"]
+    assert "klopt met het formaat" in res.actions[1][1]
+    assert "2,0" in res.actions[0][1]
+
+
+def test_old_project_migrates(tmp_path):
+    folder = tmp_path / "Oud - Project"
+    for d in ("01 Origineel", "02 Archief", "Discogs", "Tekst/ocr"):
+        (folder / d).mkdir(parents=True)
+    (folder / "01 Origineel" / "01 booklet voorkant.tif").write_bytes(b"x")
+    data = {"release": {"artist": "Oud", "title": "Project", "ean": "123", "tracklist": [], "es_pressing": False},
+            "parts": [{"id": "a1", "kind": "booklet_cover", "label": "Booklet voorkant"},
+                      {"id": "b2", "kind": "inlay_back", "label": "Inlay achterkant"}],
+            "states": {"a1": {"status": "check", "base": "01 booklet voorkant", "sha256": "abc", "ocr_status": "read"},
+                       "b2": {"status": "ok", "base": "02 inlay achterkant", "sha256": "def", "checked": True}}}
+    (folder / "project.json").write_text(json.dumps(data), encoding="utf-8")
+    prj = Project.load(folder)
+    assert (folder / "1 Originelen" / "01 booklet voorkant.tif").exists()
+    assert not (folder / "01 Origineel").exists() and (folder / "4 Discogs").is_dir() and (folder / "3 FLAC-tags").is_dir()
+    assert prj.state(prj.parts[0]).status == "review" and prj.state(prj.parts[1]).status == "ok"
+    assert prj.release.packaging == "jewel"
+    prj.save()
+
+
+def test_outputs_flac_and_discogs(tmp_path):
+    from cdartwork import pipeline
+    from cdartwork.config import Settings
+    s = Settings()
+    prj = Project.create(tmp_path, Release(artist="A", title="T"), checklist("jewel", 2))
+    # voorkant, achterkant booklet, inlay achter, inlay binnen, disc
+    for p in prj.parts[:3] + prj.parts[4:]:
+        make_scan(prj.original(p), 1.0, dpi=300, w_mm=p.expected_mm[0], h_mm=p.expected_mm[1])
+        pipeline.process_part(prj, p, s)
+        assert prj.state(p).status == "review"
+    out = pipeline.rebuild_outputs(prj, s)
+    flac = sorted(f.name for f in (prj.folder / "3 FLAC-tags").glob("*.jpg"))
+    assert flac == ["01 Booklet achterkant.jpg", "back.jpg", "cover.jpg", "disc.jpg"]
+    disc = sorted(f.name for f in (prj.folder / "4 Discogs").glob("*.jpg"))
+    assert disc[0] == "01 Booklet voorkant.jpg" and disc[1] == "02 Inlay achterkant.jpg" and len(disc) == 4
+    for f in (prj.folder / "3 FLAC-tags").glob("*.jpg"):
+        assert f.stat().st_size <= s.flac_max_bytes
+    again = pipeline.rebuild_outputs(prj, s)
+    assert all(i.get("cached") for i in again["flac"] + again["discogs"])
+    pipeline.approve(prj, prj.parts[0])
+    pipeline.process_part(prj, prj.parts[0], s, keep_approved=True)
+    assert prj.state(prj.parts[0]).status == "ok"
+    assert len(out["flac"]) == 4

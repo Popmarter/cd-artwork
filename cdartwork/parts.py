@@ -1,31 +1,40 @@
-"""Onderdelen van een release en de checklist die volgt uit het booklet-type."""
+"""Onderdelen van een release: welke er bij een verpakking horen, hun formaat en hoe je ze op de glasplaat legt."""
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
 
-# kind -> (Nederlandse naam, verwacht formaat in mm of None, volgorde op Discogs)
-KINDS: dict[str, tuple[str, tuple[float, float] | None, int]] = {
-    "booklet_cover": ("Booklet voorkant", (120.0, 120.0), 0),
-    "inlay_back": ("Inlay achterkant", (151.0, 118.0), 1),
-    "booklet_spread": ("Booklet", (240.0, 120.0), 2),
-    "booklet_page": ("Booklet", (120.0, 120.0), 2),
-    "booklet_back": ("Booklet achterkant", (120.0, 120.0), 3),
-    "poster": ("Poster", None, 3),
-    "inlay_inside": ("Inlay binnenkant", (151.0, 118.0), 4),
-    "spine": ("Rug", None, 5),  # los gescande rug, bv. van een digipak of slipcase
-    "obi": ("Obi", None, 6),
-    "sticker": ("Sticker", None, 7),
-    "other": ("Overig", None, 8),
+# kind -> (Nederlandse naam, verwacht formaat in mm of None, volgorde op Discogs, rol in FLAC-tags)
+# rol: "front" wordt cover.jpg, "back" wordt back.jpg, "disc" wordt disc.jpg, "" krijgt een volgnummer
+KINDS: dict[str, tuple[str, tuple[float, float] | None, int, str]] = {
+    "booklet_cover": ("Booklet voorkant", (120.0, 120.0), 0, "front"),
+    "digipak_front": ("Digipak voorkant", (139.0, 125.0), 0, "front"),
+    "sleeve_front": ("Hoes voorkant", (125.0, 125.0), 0, "front"),
+    "inlay_back": ("Inlay achterkant", (151.0, 118.0), 1, "back"),
+    "digipak_back": ("Digipak achterkant", (139.0, 125.0), 1, "back"),
+    "sleeve_back": ("Hoes achterkant", (125.0, 125.0), 1, "back"),
+    "booklet_spread": ("Booklet", (240.0, 120.0), 2, ""),
+    "booklet_page": ("Booklet", (120.0, 120.0), 2, ""),
+    "booklet_back": ("Booklet achterkant", (120.0, 120.0), 3, ""),
+    "poster": ("Poster", None, 3, ""),
+    "digipak_inside": ("Digipak binnenkant", (139.0, 125.0), 4, ""),
+    "inlay_inside": ("Inlay binnenkant", (151.0, 118.0), 4, ""),
+    "disc": ("Disc (label)", (120.0, 120.0), 5, "disc"),
+    "spine": ("Rug", None, 6, ""),  # los gescande rug, bv. van een slipcase
+    "obi": ("Obi", None, 7, ""),
+    "sticker": ("Sticker", None, 8, ""),
+    "other": ("Overig", None, 9, ""),
 }
 
-BOOKLET_TYPES = {
-    "none": "Geen booklet",
-    "single": "Enkel blad",
-    "folded4": "Gevouwen, 4 pagina's",
-    "stapled": "Geniet boekje",
-    "poster": "Uitvouwposter",
+PACKAGES = {
+    "jewel": "Jewel case",
+    "slim": "Slimline",
+    "digipak": "Digipak",
+    "sleeve": "Kartonnen hoes",
 }
+
+# standaard aantal bookletpagina's per verpakking (0 = geen booklet, 2 = los blad voor- en achterkant)
+DEFAULT_PAGES = {"jewel": 8, "slim": 2, "digipak": 0, "sleeve": 0}
 
 
 @dataclass
@@ -37,11 +46,15 @@ class Part:
 
     @property
     def expected_mm(self) -> tuple[float, float] | None:
-        return KINDS[self.kind][1]
+        return KINDS.get(self.kind, KINDS["other"])[1]
 
     @property
     def discogs_rank(self) -> int:
-        return KINDS[self.kind][2]
+        return KINDS.get(self.kind, KINDS["other"])[2]
+
+    @property
+    def flac_role(self) -> str:
+        return KINDS.get(self.kind, KINDS["other"])[3]
 
     @property
     def slug(self) -> str:
@@ -62,23 +75,37 @@ def spread(a: int) -> Part:
     return Part("booklet_spread", f"Booklet p. {a:02d}–{a + 1:02d}", f"{a:02d}-{a + 1:02d}")
 
 
-def checklist(booklet_type: str, pages: int = 8, inlay: bool = True, obi: bool = False) -> list[Part]:
-    parts: list[Part] = []
-    if booklet_type == "single":
-        parts += [Part("booklet_cover", "Booklet voorkant"), Part("booklet_back", "Booklet achterkant")]
-    elif booklet_type == "folded4":
-        parts += [Part("booklet_cover", "Booklet voorkant"), spread(2), Part("booklet_back", "Booklet achterkant")]
-    elif booklet_type == "stapled":
-        n = max(8, pages + (-pages) % 4)  # geniet boekje heeft een veelvoud van 4 pagina's
-        parts.append(Part("booklet_cover", "Booklet voorkant"))
+def booklet(pages: int) -> list[Part]:
+    """0: geen booklet; 2: los blad; 4: gevouwen; 8 of meer: geniet boekje (veelvoud van 4)."""
+    if pages <= 0:
+        return []
+    parts = [Part("booklet_cover", "Booklet voorkant")]
+    if pages >= 4:
+        n = 4 if pages < 8 else pages + (-pages) % 4
         parts += [spread(a) for a in range(2, n - 1, 2)]
-        parts.append(Part("booklet_back", "Booklet achterkant"))
-    elif booklet_type == "poster":
-        parts += [Part("poster", "Poster buitenzijde"), Part("poster", "Poster binnenzijde")]
-    if inlay:
-        parts += [Part("inlay_back", "Inlay achterkant"), Part("inlay_inside", "Inlay binnenkant")]
-    if obi:
-        parts.append(Part("obi", "Obi"))
+    parts.append(Part("booklet_back", "Booklet achterkant"))
+    return parts
+
+
+def checklist(packaging: str = "jewel", pages: int | None = None, disc: bool = True) -> list[Part]:
+    """De onderdelen die bij een verpakking horen, in de volgorde waarin je ze scant."""
+    if pages is None:
+        pages = DEFAULT_PAGES.get(packaging, 0)
+    parts: list[Part] = []
+    if packaging == "digipak":
+        parts += [Part("digipak_front", "Digipak voorkant"), Part("digipak_back", "Digipak achterkant"),
+                  Part("digipak_inside", "Digipak binnenkant links"),
+                  Part("digipak_inside", "Digipak binnenkant rechts")]
+        parts += booklet(pages)
+    elif packaging == "sleeve":
+        parts += [Part("sleeve_front", "Hoes voorkant"), Part("sleeve_back", "Hoes achterkant")]
+        parts += booklet(pages)
+    else:
+        parts += booklet(pages)
+        if packaging == "jewel":
+            parts += [Part("inlay_back", "Inlay achterkant"), Part("inlay_inside", "Inlay binnenkant")]
+    if disc:
+        parts.append(Part("disc", "Disc (label)"))
     return parts
 
 
@@ -93,45 +120,30 @@ def next_spread(parts: list[Part]) -> tuple[Part, int]:
     return spread(2), cover + 1
 
 
-_ORDER = ["booklet_cover", "booklet_spread", "booklet_page", "booklet_back", "poster",
-          "inlay_back", "inlay_inside", "spine", "obi", "sticker", "other"]
-
-
-def _key(p: Part) -> tuple[int, int]:
-    first = int(p.pages.split("-")[0]) if p.pages[:1].isdigit() else 0
-    return _ORDER.index(p.kind), first
-
-
-def missing(parts: list[Part]) -> list[Part]:
-    """Vaste onderdelen die (nog) niet in de lijst staan, bv. na verwijderen: ontbrekende bookletspreads
-    tussen de bestaande, en voorkant, achterkant en inlay als die er niet zijn."""
-    out: list[Part] = []
-    have = {p.kind for p in parts}
-    spreads = [p for p in parts if p.kind == "booklet_spread" and p.pages[:1].isdigit()]
-    if "booklet_cover" not in have:
-        out.append(Part("booklet_cover", "Booklet voorkant"))
-    if spreads:
-        present = {int(p.pages.split("-")[0]) for p in spreads}
-        last = max(present)
-        out += [spread(a) for a in range(2, last, 2) if a not in present]
-    if "booklet_back" not in have:
-        out.append(Part("booklet_back", "Booklet achterkant"))
-    for kind in ("inlay_back", "inlay_inside"):
-        if kind not in have:
-            out.append(Part(kind, KINDS[kind][0]))
-    return out
-
-
-def position_for(part: Part, parts: list[Part]) -> int:
-    """Plek in de lijst volgens de vaste volgorde (voorkant, spreads op pagina, achterkant, inlay, ...)."""
-    k = _key(part)
-    for i, p in enumerate(parts):
-        if _key(p) > k:
-            return i
-    return len(parts)
-
-
 def extra(kind: str, parts: list[Part]) -> Part:
     name = KINDS[kind][0]
     n = sum(1 for p in parts if p.kind == kind)
     return Part(kind, name if n == 0 else f"{name} {n + 1}")
+
+
+# ---------------------------------------------------------------- op de glasplaat leggen
+
+def placement(part: Part) -> list[str]:
+    """Korte aanwijzingen om dit onderdeel op de glasplaat te leggen."""
+    k = part.kind
+    lines = []
+    if k == "booklet_spread":
+        lines.append("Sla het booklet open op deze pagina's en druk het plat; de vouw loopt van boven naar beneden.")
+    elif k in ("inlay_back", "inlay_inside"):
+        lines.append("Haal de inlay uit de tray en vouw de ruggen plat.")
+    elif k == "disc":
+        lines.append("Leg de disc met het label naar beneden op het glas. Pak hem aan de rand vast.")
+    elif k == "digipak_inside":
+        lines.append("Klap de digipak open en leg het paneel plat; scan elk paneel apart.")
+    elif k in ("booklet_cover", "booklet_back"):
+        lines.append("Haal het booklet uit het doosje en sluit het.")
+    if k != "disc":
+        lines.append("Bedrukte kant naar beneden, met de bovenkant tegen de bovenrand van het glas.")
+    lines.append("Leg het in de hoek bij de markering. Een beetje scheef is geen probleem: de app zet het recht.")
+    lines.append("Klep dicht. Bij donker artwork voorkomt een vel zwart papier erachter dat er iets doorschijnt.")
+    return lines
