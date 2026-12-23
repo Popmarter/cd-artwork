@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from cdartwork.config import Settings  # noqa: E402
 from cdartwork.parts import checklist  # noqa: E402
-from tests.test_core import make_scan  # noqa: E402
+from tests.test_core import FakeDiscogs, make_scan  # noqa: E402
 
 
 def wait(app, cond, timeout=120):
@@ -50,9 +50,32 @@ def test_full_flow(tmp_path, monkeypatch):
     w.new_project()
     assert w.stack.currentIndex() == NEW
     np_ = w.new_page
-    np_.artist.setText("Havenlicht")
-    np_.title.setText("Noorderzon")
-    np_.catno.setText("GOLF 017")
+    assert not np_.link_box.isHidden() and np_.results.isHidden() and not np_.start.isEnabled()
+    shot(w, "2-nieuw-project-koppelen.png", tmp_path)
+
+    # Discogs koppelen: token, verbinden, map kiezen
+    from cdartwork.ui.dialogs import DiscogsDialog
+    monkeypatch.setattr("urllib.request.urlopen", FakeDiscogs())
+    monkeypatch.setattr("time.sleep", lambda t, _s=time.sleep: _s(min(t, 0.05)))
+    dlg = DiscogsDialog(w.s, w)
+    assert not dlg.save_b.isEnabled()
+    dlg.token.setText("geheim")
+    dlg.connect_discogs()
+    assert "bas t" in dlg.status.text() and dlg.folder.count() == 3
+    dlg.folder.setCurrentIndex(1)
+    dlg.show()
+    shot(dlg, "2-koppelen.png", tmp_path)
+    dlg.accept()
+    assert Settings.load().discogs_ready and w.s.discogs_folder == 7
+    np_.collection_changed()
+    assert wait(app, lambda: np_.syncing is None and np_.results.count() == 2)
+    assert not np_.start.isEnabled()  # eerst een cd uit de collectie kiezen
+    np_.search.setText("bestaat niet")
+    assert np_.results.count() == 0 and np_.release() is None
+    np_.search.setText("weather")
+    np_.results.setCurrentRow(0)
+    np_.search.setText("")
+    assert np_.release().title == "Weather With You"  # keuze blijft staan bij verder zoeken
     np_.pages.setValue(2)
     assert [c.isChecked() for c in np_.checks] == [True] * 5
     np_.checks[3].setChecked(False)  # inlay binnenkant is er niet
@@ -62,7 +85,8 @@ def test_full_flow(tmp_path, monkeypatch):
     prj = w.prj
     assert [p.label for p in prj.parts] == ["Booklet voorkant", "Booklet achterkant", "Inlay achterkant",
                                             "Disc (label)"]
-    assert prj.folder.name == "Havenlicht - Noorderzon [GOLF 017]"
+    assert prj.folder.name == "Crowded House - Weather With You (1993) [CID 573]"
+    assert prj.release.discogs_id == "13" and prj.release.label == "Island Records"
     shot(w, "3-scannen.png", tmp_path)
 
     # 'scannen': originele scans klaarzetten en verwerken

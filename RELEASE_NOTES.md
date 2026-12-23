@@ -1,3 +1,12 @@
+**0.6.0**
+- Nieuwe verpakking **CD-single**: het uitklapvel uit een smal singledoosje (flap, rug, voorkant en achterkant aan
+  één stuk, ongeveer 281 × 121 mm). De app draait het vel aan de hand van de vouwen rechtop en zet alleen de voorkant
+  in cover.jpg; het hele vel gaat naar het archief en naar Discogs.
+- Nieuw project: je kiest de cd uit je eigen **Discogs-collectie**. Koppel die één keer met je persoonlijke token en
+  kies de map; daarna zoek je op artiest, titel, catalogusnummer of releasenummer. Cd's die niet in de map staan, kun
+  je niet als nieuw project scannen. Bestaande projecten blijven gewoon te openen.
+- De velden Artiest, Titel, Jaar en Catalogusnummer zijn weg: die gegevens komen uit je collectie.
+
 **0.5.1**
 - Disc (label): wordt nu rond uitgesneden, precies op de buitenrand (inclusief de doorzichtige rand), met het
   middengat wit, en zo gedraaid dat de tekst op het label recht staat. Daarna op wit, met een eigen witte rand

@@ -1,4 +1,4 @@
-"""Dialogen: NAPS2-profiel instellen en handmatig kader."""
+"""Dialogen: Discogs-collectie koppelen, NAPS2-profiel instellen en handmatig kader."""
 from __future__ import annotations
 
 import subprocess
@@ -6,15 +6,115 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPen
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtCore import QRectF, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QPen
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout)
 
-from cdartwork import imaging, naps2
+from cdartwork import discogs_api, imaging, naps2
 from cdartwork.config import Settings
 from cdartwork.ui import theme
 from cdartwork.ui.widgets import ImageView
+
+
+class DiscogsDialog(QDialog):
+    """Token invullen, verbinden en de collectiemap kiezen. Er wordt pas iets bewaard bij Opslaan."""
+
+    def __init__(self, s: Settings, parent=None):
+        super().__init__(parent)
+        self.s = s
+        self.user = ""
+        self.setWindowTitle("Discogs-collectie koppelen")
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(10)
+        intro = QLabel("Je kunt alleen artwork scannen van cd's uit je eigen Discogs-collectie. Vul je persoonlijke token "
+                       "in en kies de map waarin je cd's staan. De app leest je collectie alleen en verandert er niets in.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        lay.addWidget(QLabel("Persoonlijk token"))
+        row = QHBoxLayout()
+        self.token = QLineEdit(s.discogs_token)
+        self.token.setEchoMode(QLineEdit.Password)
+        self.token.setPlaceholderText("discogs.com → Settings → Developers → Generate token")
+        self.token.textChanged.connect(self._token_changed)
+        self.connect_b = QPushButton("Verbinden")
+        self.connect_b.clicked.connect(self.connect_discogs)
+        self.token.returnPressed.connect(self.connect_discogs)
+        row.addWidget(self.token, 1)
+        row.addWidget(self.connect_b)
+        lay.addLayout(row)
+        link = QPushButton("Token maken op discogs.com", objectName="link")
+        link.setAutoDefault(False)
+        link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(discogs_api.TOKEN_URL)))
+        lay.addWidget(link, 0, Qt.AlignLeft)
+        lay.addWidget(QLabel("Map in je collectie"))
+        self.folder = QComboBox()
+        lay.addWidget(self.folder)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.save_b = bb.button(QDialogButtonBox.Save)
+        self.save_b.setText("Opslaan")
+        bb.button(QDialogButtonBox.Cancel).setText("Annuleren")
+        for b in (*bb.buttons(), self.connect_b):  # Enter in het tokenveld verbindt, en slaat niet op
+            b.setAutoDefault(False)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self._token_changed()
+        if s.discogs_ready:  # huidige keuze laten zien; Verbinden haalt de mappen opnieuw op
+            self.user = s.discogs_user
+            self._fill([{"id": s.discogs_folder, "name": s.discogs_folder_name, "count": None}])
+            self.status.setText(f"Verbonden als {s.discogs_user}. Klik op Verbinden om een andere map te kiezen.")
+
+    def _token_changed(self):
+        self.user = ""
+        self.folder.clear()
+        self.folder.setEnabled(False)
+        self.save_b.setEnabled(False)
+        self.connect_b.setEnabled(bool(self.token.text().strip()))
+        self.status.setText("")
+
+    def _fill(self, folders: list[dict]):
+        self.folder.clear()
+        for f in folders:
+            self.folder.addItem(f["name"] if f["count"] is None else f"{f['name']} ({f['count']})", (f["id"], f["name"]))
+        ids = [f["id"] for f in folders]
+        self.folder.setCurrentIndex(ids.index(self.s.discogs_folder) if self.s.discogs_folder in ids else 0)
+        self.folder.setEnabled(bool(folders))
+        self.save_b.setEnabled(bool(folders))
+
+    def connect_discogs(self):
+        if not self.token.text().strip():
+            return
+        self._token_changed()
+        self.status.setText("Verbinden met Discogs…")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        self.repaint()
+        try:
+            c = discogs_api.Client(self.token.text())
+            user = c.identity()
+            folders = c.folders(user)
+        except discogs_api.DiscogsError as e:
+            self.status.setText(f"<span style='color:{theme.DANGER}'>{e}</span>")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.user = user
+        self._fill(folders)
+        self.status.setText(f"<span style='color:{theme.OK}'>Verbonden als {user}. Kies de map en klik op Opslaan.</span>")
+
+    def accept(self):
+        if not self.user or self.folder.currentData() is None:
+            return
+        self.s.discogs_token = self.token.text().strip()
+        self.s.discogs_user = self.user
+        self.s.discogs_folder, self.s.discogs_folder_name = self.folder.currentData()
+        self.s.save()
+        super().accept()
 
 
 class ProfileDialog(QDialog):

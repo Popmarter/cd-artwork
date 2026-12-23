@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 KINDS: dict[str, tuple[str, tuple[float, float] | None, int, str]] = {
     "booklet_cover": ("Booklet voorkant", (120.0, 120.0), 0, "front"),
     "digipak_front": ("Digipak voorkant", (139.0, 125.0), 0, "front"),
+    "single_outer": ("Hoes buitenkant", (281.0, 121.0), 0, "front"),  # uitklapvel: flap, rug, voorkant, achterkant
     "sleeve_front": ("Hoes voorkant", (125.0, 125.0), 0, "front"),
     "inlay_back": ("Inlay achterkant", (151.0, 118.0), 1, "back"),
     "digipak_back": ("Digipak achterkant", (139.0, 125.0), 1, "back"),
@@ -18,6 +19,7 @@ KINDS: dict[str, tuple[str, tuple[float, float] | None, int, str]] = {
     "booklet_back": ("Booklet achterkant", (120.0, 120.0), 3, ""),
     "poster": ("Poster", None, 3, ""),
     "digipak_inside": ("Digipak binnenkant", (139.0, 125.0), 4, ""),
+    "single_inside": ("Hoes binnenkant", (281.0, 121.0), 4, ""),
     "inlay_inside": ("Inlay binnenkant", (151.0, 118.0), 4, ""),
     "disc": ("Disc (label)", (120.0, 120.0), 5, "disc"),
     "spine": ("Rug", None, 6, ""),  # los gescande rug, bv. van een slipcase
@@ -29,12 +31,17 @@ KINDS: dict[str, tuple[str, tuple[float, float] | None, int, str]] = {
 PACKAGES = {
     "jewel": "Jewel case",
     "slim": "Slimline",
+    "single": "CD-single",
     "digipak": "Digipak",
     "sleeve": "Kartonnen hoes",
 }
 
 # standaard aantal bookletpagina's per verpakking (0 = geen booklet, 2 = los blad voor- en achterkant)
-DEFAULT_PAGES = {"jewel": 8, "slim": 2, "digipak": 0, "sleeve": 0}
+DEFAULT_PAGES = {"jewel": 8, "slim": 2, "single": 0, "digipak": 0, "sleeve": 0}
+
+# het uitklapvel van een cd-single: de lengte verschilt per hoes (gemeten: 281 en 287 mm)
+FOLDOUT = ("single_outer", "single_inside")
+FOLDOUT_TOL_MM = 10.0
 
 
 @dataclass
@@ -47,6 +54,10 @@ class Part:
     @property
     def expected_mm(self) -> tuple[float, float] | None:
         return KINDS.get(self.kind, KINDS["other"])[1]
+
+    @property
+    def foldout(self) -> bool:
+        return self.kind in FOLDOUT
 
     @property
     def discogs_rank(self) -> int:
@@ -97,6 +108,9 @@ def checklist(packaging: str = "jewel", pages: int | None = None, disc: bool = T
                   Part("digipak_inside", "Digipak binnenkant links"),
                   Part("digipak_inside", "Digipak binnenkant rechts")]
         parts += booklet(pages)
+    elif packaging == "single":
+        parts += [Part("single_outer", "Hoes buitenkant"), Part("single_inside", "Hoes binnenkant")]
+        parts += booklet(pages)
     elif packaging == "sleeve":
         parts += [Part("sleeve_front", "Hoes voorkant"), Part("sleeve_back", "Hoes achterkant")]
         parts += booklet(pages)
@@ -140,9 +154,16 @@ def placement(part: Part) -> list[str]:
         lines.append("Leg de disc met het label naar beneden op het glas. Pak hem aan de rand vast.")
     elif k == "digipak_inside":
         lines.append("Klap de digipak open en leg het paneel plat; scan elk paneel apart.")
+    elif part.foldout:
+        lines.append("Haal het vel uit het doosje en vouw het helemaal open, ook de smalle flap. Leg het in de lengte "
+                     "op het glas; het NAPS2-profiel moet daarvoor de hele glasplaat (A4) scannen.")
+        if k == "single_inside":
+            lines.append("Is de binnenkant niet bedrukt? Kies dan Dit onderdeel is er niet.")
     elif k in ("booklet_cover", "booklet_back"):
         lines.append("Haal het booklet uit het doosje en sluit het.")
-    if k != "disc":
+    if part.foldout:
+        lines.append("De kant die je scant naar beneden. Boven of onder maakt niet uit: de app draait het vel zelf.")
+    elif k != "disc":
         lines.append("Bedrukte kant naar beneden, met de bovenkant tegen de bovenrand van het glas.")
     lines.append("Leg het in de hoek bij de markering. Een beetje scheef is geen probleem: de app zet het recht.")
     lines.append("Klep dicht. Bij donker artwork voorkomt een vel zwart papier erachter dat er iets doorschijnt.")

@@ -3,14 +3,31 @@
 Windows-app die je stap voor stap door het scannen van cd-artwork op een flatbedscanner leidt, en elke scan
 automatisch bijsnijdt en verbetert.
 
-1. **Nieuw project.** Vul artiest en titel in (of haal ze op met een Discogs-releasenummer) en kies de verpakking:
-   jewel case, slimline, digipak of kartonnen hoes. De app stelt de lijst onderdelen voor, in scanvolgorde.
+1. **Nieuw project.** Kies een cd uit je eigen Discogs-collectie en kies de verpakking: jewel case, slimline,
+   CD-single, digipak of kartonnen hoes. De app stelt de lijst onderdelen voor, in scanvolgorde.
 2. **Scannen.** Per onderdeel laat de app op een tekening van de glasplaat zien waar en hoe je het neerlegt. Eén
    druk op **Scan (F5)** en [NAPS2](https://www.naps2.com/) scant met het vaste profiel.
 3. **Controle.** Op elke scan gaan dezelfde standaardacties los (zie hieronder). Je ziet voor en na naast elkaar,
    met wat er gedaan is. **Enter** keurt goed en gaat door naar het volgende onderdeel.
 4. **Afronden.** Het project staat in vier mappen klaar. Afgeronde projecten blijven in de lijst: openen om iets bij
    te scannen, of **opnieuw verwerken** als de standaardacties of uitvoerinstellingen veranderen.
+
+## Discogs-collectie koppelen
+
+Je scant alleen cd's die in je Discogs-collectie staan. Klik de eerste keer bij *Nieuw project* op **Koppelen…**, vul
+je persoonlijke token in (discogs.com → Settings → Developers → Generate token), klik op **Verbinden** en kies de map.
+Later wijzigen kan daar ook, of bij *Standaardacties* → Instellingen. De app leest je collectie alleen. De lijst wordt
+bewaard en bijgewerkt als hij ouder is dan een kwartier; met **Bijwerken** haal je hem meteen opnieuw op. Bestaande
+projecten kun je altijd openen, ook als de cd niet in de map staat.
+
+Het token staat leesbaar in `%APPDATA%\CD Artwork\settings.json`, net als de andere instellingen.
+
+## CD-single
+
+Voor het uitklapvel uit een smal singledoosje. Vouw het helemaal open en leg het in de lengte op het glas; het
+NAPS2-profiel moet daarvoor de hele glasplaat (A4) scannen in plaats van 260 × 160 mm. De app zoekt de vouwen, draait
+het vel rechtop en gebruikt alleen de voorkant als `cover.jpg`. Een cd-single in een los kartonnen hoesje is een
+*Kartonnen hoes*.
 
 ## Standaardacties
 
@@ -104,4 +121,4 @@ De installer wordt gebouwd door GitHub Actions (`.github/workflows/build.yml`) b
 
 ## Techniek
 
-Python, PySide6 (Qt) in Fluent 2-stijl, OpenCV, Pillow. Alles werkt offline.
+Python, PySide6 (Qt) in Fluent 2-stijl, OpenCV, Pillow. Alles werkt offline, behalve het ophalen van je Discogs-collectie.

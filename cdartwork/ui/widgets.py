@@ -323,7 +323,7 @@ class GlassDiagram(QWidget):
 
     def __init__(self, glass_mm=(260.0, 160.0)):
         super().__init__()
-        self.glass = glass_mm
+        self.default_glass = self.glass = glass_mm
         self.item_mm: tuple[float, float] | None = None
         self.label = ""
         self.round = False
@@ -332,6 +332,8 @@ class GlassDiagram(QWidget):
 
     def set_item(self, size_mm, label: str, round_: bool = False):
         self.item_mm = size_mm
+        # een lang uitklapvel past alleen in de lengte op de hele glasplaat (A4)
+        self.glass = (216.0, 297.0) if size_mm and max(size_mm) > self.default_glass[0] else self.default_glass
         self.label = label
         self.round = round_
         self.update()

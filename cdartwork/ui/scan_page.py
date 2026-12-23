@@ -369,7 +369,7 @@ class ScanPage(QWidget):
         self.modes.setCurrentIndex(INSTRUCT)
         mm = p.expected_mm
         if mm:
-            size = (max(mm), min(mm)) if p.kind != "disc" else mm
+            size = (min(mm), max(mm)) if p.foldout else (max(mm), min(mm)) if p.kind != "disc" else mm
             self.glass.set_item(size, f"{p.label} hier", round_=p.kind == "disc")
         else:
             self.glass.set_item(None, "")
@@ -478,7 +478,7 @@ class ScanPage(QWidget):
         ov["quarter"] = new
         st.override = ov
         mm = p.expected_mm
-        if mm and abs(mm[0] - mm[1]) > 0.1 * max(mm) and new in (1, 3):
+        if mm and not p.foldout and abs(mm[0] - mm[1]) > 0.1 * max(mm) and new in (1, 3):
             self.main.s.default_quarter = new  # volgende keer meteen goed
             self.main.s.save()
         self._reprocess(p, "Gedraaid")
@@ -590,7 +590,7 @@ class ScanPage(QWidget):
         if import_path:
             args = ["-i", import_path, "-n", "0", "-o", str(out), "--tiffcomp", "lzw", "-f", "-v"]
         else:
-            args = naps2.scan_args(out, s.naps2_profile, s.naps2_use_profile)
+            args = naps2.scan_args(out, s.naps2_profile, s.naps2_use_profile, full_glass=part.foldout)
         self.prj.state(part).status = "scanning"
         self.prj.add_log(("Import" if import_path else "Scan") + f": {naps2.command_line(s.naps2_console, args)}")
         self.scan_part_id, self.scan_output = part.id, ""
