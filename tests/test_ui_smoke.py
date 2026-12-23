@@ -76,6 +76,13 @@ def test_full_flow(tmp_path, monkeypatch):
     np_.results.setCurrentRow(0)
     np_.search.setText("")
     assert np_.release().title == "Weather With You"  # keuze blijft staan bij verder zoeken
+    assert np_.pack_key() == "single" and "Automatisch gekozen" in np_.pack_why.text()  # Discogs: CD, Single
+    shot(w, "2-automatisch.png", tmp_path)
+    jewel = next(b for b in np_.packs.buttons() if b.property("key") == "jewel")
+    jewel.click()  # zelf een andere verpakking kiezen blijft staan
+    np_.search.setText("weather")
+    assert np_.pack_key() == "jewel" and np_.pack_why.text() == "Zelf gekozen."
+    np_.search.setText("")
     np_.pages.setValue(2)
     assert [c.isChecked() for c in np_.checks] == [True] * 5
     np_.checks[3].setChecked(False)  # inlay binnenkant is er niet

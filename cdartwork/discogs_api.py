@@ -106,6 +106,30 @@ def parse_item(info: dict) -> Item | None:
                 format=", ".join(dict.fromkeys(x for x in fmt if x)))
 
 
+# woorden in de formaatomschrijving van Discogs (beschrijvingen en vrije tekst) -> verpakking in de app;
+# de eerste regel die past wint, dus expliciete verpakkingen gaan voor "Single"
+PACKAGING_RULES: list[tuple[str, tuple[str, ...]]] = [
+    ("digipak", ("digipak", "digipack", "digi-pak", "digi pak")),
+    ("sleeve", ("cardsleeve", "card sleeve", "cardboard sleeve", "cardboard", "card wallet", "digisleeve",
+                "paper sleeve", "mini lp", "mini-lp", "gatefold card")),
+    ("slim", ("slimline", "slim line", "slim jewel", "slim case", "slimcase")),
+    ("jewel", ("jewel case", "jewelcase", "super jewel")),
+    ("single", ("single", "maxi-single", "mini")),
+]
+
+
+def guess_packaging(fmt: str) -> tuple[str, str]:
+    """(verpakking, waarom) uit de formaatomschrijving, bv. 'CD, Single, Reissue, Cardsleeve' -> sleeve.
+    Noemt Discogs niets bruikbaars, dan jewel case: verreweg de meest voorkomende cd-verpakking."""
+    words = [w.strip() for w in fmt.split(",") if w.strip()]
+    low = [w.lower() for w in words]
+    for key, terms in PACKAGING_RULES:
+        for w, lw in zip(words, low):
+            if any(re.search(rf"(?<![a-z]){re.escape(t)}(?![a-z])", lw) for t in terms):
+                return key, f"Discogs noemt \u201c{w}\u201d"
+    return "jewel", "Discogs noemt geen verpakking; jewel case is het meest gangbaar"
+
+
 class Client:
     def __init__(self, token: str, opener=None, wait: float = 10.0):
         self.token = (token or "").strip()

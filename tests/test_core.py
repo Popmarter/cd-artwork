@@ -473,3 +473,16 @@ def test_discogs_artist_names():
                                 {"name": "C", "join": ""}],
                     "formats": [{"name": "Box Set"}, {"name": "CD", "text": "Digipak"}]})
     assert (i.artist, i.year, i.catno, i.format) == ("A & Bee, C", "", "", "Box Set, CD, Digipak")
+
+
+def test_guess_packaging():
+    from cdartwork.discogs_api import guess_packaging
+    assert guess_packaging("CD, Single, Reissue, Cardsleeve")[0] == "sleeve"
+    assert guess_packaging("CD, Album, Digipak")[0] == "digipak"
+    assert guess_packaging("CD, Single, Slimline")[0] == "slim"
+    assert guess_packaging("CD, Single")[0] == "single"
+    assert guess_packaging("CD, Maxi-Single")[0] == "single"
+    assert guess_packaging("CD, Compilation, Remastered")[0] == "jewel"
+    assert guess_packaging("CD, Album, Reissue")[0] == "jewel"
+    key, why = guess_packaging("CD, Single, Reissue, Cardsleeve")
+    assert "Cardsleeve" in why

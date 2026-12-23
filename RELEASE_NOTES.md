@@ -1,3 +1,8 @@
+**0.6.2**
+- Nieuw project: kies je een cd uit je collectie, dan kiest de app de verpakking zelf aan de hand van de
+  formaatomschrijving op Discogs (bv. Cardsleeve → kartonnen hoes, Digipak, Slimline, Single → CD-single). Noemt
+  Discogs geen verpakking, dan wordt het jewel case. Onder de knoppen staat waarom; klopt het niet, klik dan zelf.
+
 **0.6.1**
 - Afronden: elke map toont miniaturen van zijn eigen bestanden. Bij Originelen en Archief zie je dus de volledige
   scan (bij een CD-single het hele uitklapvel), niet meer alleen de voorkant uit de FLAC-tags.

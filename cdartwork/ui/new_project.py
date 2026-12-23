@@ -99,7 +99,7 @@ class NewProjectPage(QWidget):
         self.results = QListWidget()
         self.results.setMinimumHeight(100)
         self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.results.currentItemChanged.connect(lambda *_: self.update_folder())
+        self.results.currentItemChanged.connect(lambda *_: self.on_item())
         rl.addWidget(self.results, 1)
         self.coll_msg = label("", "caption", wrap=True)
         rl.addWidget(self.coll_msg)
@@ -118,8 +118,10 @@ class NewProjectPage(QWidget):
             b.setProperty("key", key)
             self.packs.addButton(b)
             prow.addWidget(b)
-        self.packs.buttonClicked.connect(self.on_pack)
+        self.packs.buttonClicked.connect(self.on_pack_clicked)
         pl.addLayout(prow)
+        self.pack_why = label("", "caption", wrap=True)
+        pl.addWidget(self.pack_why)
         opts = QHBoxLayout()
         opts.setSpacing(10)
         opts.addWidget(label("Booklet"))
@@ -177,6 +179,8 @@ class NewProjectPage(QWidget):
 
     # ------------------------------------------------------------ gedrag
     def reset(self):
+        self._auto_for = None
+        self.pack_why.setText("")
         self.packs.buttons()[0].setChecked(True)
         self.on_pack(self.packs.buttons()[0])
         self.disc.setChecked(True)
@@ -283,6 +287,26 @@ class NewProjectPage(QWidget):
     def pack_key(self) -> str:
         b = self.packs.checkedButton()
         return b.property("key") if b else "jewel"
+
+    def on_item(self):
+        """Een cd gekozen: de verpakking volgt uit de formaatomschrijving op Discogs (één klik minder)."""
+        item = self.selected()
+        if item and item.id != getattr(self, "_auto_for", None):
+            self._auto_for = item.id
+            key, why = discogs_api.guess_packaging(item.format)
+            for b in self.packs.buttons():
+                if b.property("key") == key:
+                    b.setChecked(True)
+                    self.on_pack(b)
+            self.pack_why.setText(f"Automatisch gekozen: {why}. Klopt het niet, klik dan op de juiste verpakking.")
+        elif not item:
+            self._auto_for = None
+            self.pack_why.setText("")
+        self.update_folder()
+
+    def on_pack_clicked(self, b):
+        self.pack_why.setText("Zelf gekozen." if self.selected() else "")
+        self.on_pack(b)
 
     def on_pack(self, _b):
         self.pages.blockSignals(True)
