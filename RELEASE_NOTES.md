@@ -1,3 +1,9 @@
+**0.6.4**
+- Bijsnijden maakt geen stukken artwork meer wit. Bij wit papier op een witte klep zag de app het papier als klep,
+  en tekst en logo's die daarop staan (zoals de credits op de achterkant van een hoesje) verdwenen. Nu wordt alleen
+  klep langs de rand van het kader wit gemaakt, in een strook van 3 mm die zacht uitloopt (afgeronde hoeken,
+  een randje klep). Alles binnen in het artwork blijft staan.
+
 **0.6.3**
 - De standaardactie **Kleur en contrast** (witbalans en zwart- en witpunt) is verwijderd: een vaste correctie pakt
   niet bij elke scan goed uit. De kleuren blijven nu zoals de scanner ze levert. Bestaande projecten veranderen pas

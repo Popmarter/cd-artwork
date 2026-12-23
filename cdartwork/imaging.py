@@ -287,7 +287,7 @@ def _rotate_bound(img: np.ndarray, angle: float, center: tuple[float, float], fi
 
 def straighten_and_crop(img: np.ndarray, det: Detection, angle: float | None = None,
                         crop: tuple[float, float, float, float] | None = None,
-                        background=(255, 255, 255)) -> tuple[np.ndarray, float]:
+                        background=(255, 255, 255), dpi: float = 600.0) -> tuple[np.ndarray, float]:
     """Zet recht en snijdt bij. crop = (x0, y0, x1, y1) als fracties van het rechtgezette beeld (handmatig kader)."""
     a = det.angle if angle is None else angle
     if abs(a) < 0.05:
@@ -309,20 +309,52 @@ def straighten_and_crop(img: np.ndarray, det: Detection, angle: float | None = N
     if x1 - x0 < 10 or y1 - y0 < 10:
         raise NoArtwork("Het kader is te klein.")
     out = rot[y0:y1, x0:x1].copy()
-    # alles buiten de contour van het artwork wordt wit (afgeronde hoeken, randjes achtergrond)
+    # klep langs de rand wordt wit (afgeronde hoeken, randjes achtergrond); niets binnen in het artwork
     bg = np.array(fill, dtype=np.float32)
     if det.method == "randen" and not crop:
         return out, a  # kader ligt op de papierranden; papier en klep zijn te gelijk om op kleur te scheiden
-    mask = _object_mask(out, bg, close_px=max(9, round(min(out.shape[:2]) / 40)), thr=det.threshold)
-    if mask.any():
-        n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
-        keep = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])) if n > 1 else 0
-        obj = (labels == keep).astype(np.uint8)
-        # 1 px van de overgang naar de achtergrond weghalen (anti-aliasrandje bij afgeronde hoeken);
-        # aan de beeldrand gebeurt niets, dus rechte zijden van het artwork blijven intact
-        obj = cv2.erode(obj, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_REPLICATE).astype(bool)
-        out[~obj] = background
+    _whiten(out, _edge_background(out, bg, det.threshold, dpi), background)
     return out, a
+
+
+EDGE_BAND_MM = 3.0
+
+
+def _edge_background(img: np.ndarray, bg: np.ndarray, thr: float, dpi: float) -> np.ndarray:
+    """Hoe sterk elke pixel naar wit gaat (0..1): alleen achtergrond (klep) die vanaf de rand van het kader
+    bereikbaar is, in een strook van 3 mm langs die rand (afgeronde hoeken, een randje klep). Per pixel bepaald,
+    dus tekst, logo's en papier binnen in het artwork blijven altijd staan, ook als het papier even licht is als
+    de klep. De tweede helft van de strook loopt zacht uit, zodat er op licht papier geen naad ontstaat."""
+    h, w = img.shape[:2]
+    band = max(4, int(round(EDGE_BAND_MM * dpi / 25.4)))
+    blur = cv2.medianBlur(img, 3).astype(np.float32)
+    like_bg = np.linalg.norm(blur - bg.astype(np.float32), axis=2) <= thr
+    yy = np.minimum(np.arange(h), np.arange(h)[::-1])[:, None]
+    xx = np.minimum(np.arange(w), np.arange(w)[::-1])[None, :]
+    d = np.minimum(yy, xx)
+    strip = d < band
+    cand = (like_bg & strip).astype(np.uint8)
+    weight = np.zeros((h, w), np.float32)
+    if not cand.any():
+        return weight
+    n, lab = cv2.connectedComponents(cand, connectivity=4)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    keep = np.zeros(n, bool)
+    keep[edge] = True
+    keep[0] = False
+    # 1 px extra: het anti-aliasrandje op de overgang naar de klep
+    sel = cv2.dilate(keep[lab].astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & strip
+    half = band / 2
+    weight[sel] = np.clip((band - d[sel]) / half, 0, 1)
+    return weight
+
+
+def _whiten(img: np.ndarray, weight: np.ndarray, background) -> None:
+    m = weight > 0
+    if not m.any():
+        return
+    wv = weight[m][:, None]
+    img[m] = (img[m] * (1 - wv) + np.array(background, np.float32) * wv + 0.5).astype(np.uint8)
 
 
 def add_border(img: np.ndarray, px: int, color=(255, 255, 255)) -> np.ndarray:
@@ -547,7 +579,7 @@ def process_disc(img: np.ndarray, dpi: float, override: dict | None, background)
     actions, warnings = [], []
     if override and override.get("crop"):
         det = detect(img, dpi, (DISC_MM, DISC_MM))
-        sq, _ = straighten_and_crop(img, det, override.get("angle", 0.0), tuple(override["crop"]), background)
+        sq, _ = straighten_and_crop(img, det, override.get("angle", 0.0), tuple(override["crop"]), background, dpi)
         h, w = sq.shape[:2]
         cx, cy, r = w / 2, h / 2, min(w, h) / 2
         img = sq
@@ -694,7 +726,7 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
     if override:
         angle = override.get("angle")
         crop = tuple(override["crop"]) if override.get("crop") else None
-    out, used = straighten_and_crop(img, det, angle, crop, background)
+    out, used = straighten_and_crop(img, det, angle, crop, background, dpi)
     quarter = None
     if override and override.get("quarter") is not None:
         quarter = int(override["quarter"]) % 4

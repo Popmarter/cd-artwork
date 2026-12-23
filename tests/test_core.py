@@ -472,3 +472,21 @@ def test_guess_packaging():
     assert guess_packaging("CD, Album, Reissue")[0] == "jewel"
     key, why = guess_packaging("CD, Single, Reissue, Cardsleeve")
     assert "Cardsleeve" in why
+
+
+def test_white_paper_on_white_lid_keeps_text():
+    """Wit papier op een witte klep: tekst en logo midden op het papier mogen nooit wit worden."""
+    from cdartwork import imaging as I
+    lid = (232, 235, 234)
+    img = np.full((1600, 1400, 3), lid, np.uint8)
+    cv2.rectangle(img, (200, 200), (1200, 1400), (238, 238, 236), -1)  # papier, bijna zo licht als de klep
+    cv2.rectangle(img, (260, 260), (1140, 700), (40, 90, 200), -1)    # afbeelding
+    cv2.rectangle(img, (200, 200), (1200, 230), (20, 20, 20), -1)     # zwarte rand alleen boven
+    cv2.putText(img, "CREDITS", (500, 1100), cv2.FONT_HERSHEY_SIMPLEX, 2.5, (30, 30, 30), 6)
+    det = I.detect(img, 600)
+    out, _ = I.straighten_and_crop(img, det, dpi=600)
+    gray = cv2.cvtColor(out, cv2.COLOR_RGB2GRAY)
+    assert (gray < 100).sum() > 8000  # rand + tekst staan er nog
+    h, w = gray.shape
+    mid = gray[int(h * 0.55):int(h * 0.75), int(w * 0.2):int(w * 0.8)]
+    assert (mid < 100).sum() > 3000, "tekst midden op het papier is weggehaald"
