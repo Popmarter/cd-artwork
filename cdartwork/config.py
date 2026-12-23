@@ -68,7 +68,6 @@ class Settings:
     flac_max_bytes: int = 1_000_000
     descreen: bool = True
     dust: bool = True
-    color: bool = True
     default_quarter: int = 1  # draairichting als een onderdeel dwars op de glasplaat lag; leert van D in de controle
     max_auto_angle: float = 15.0
     warn_angle: float = 5.0

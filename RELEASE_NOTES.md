@@ -1,3 +1,8 @@
+**0.6.3**
+- De standaardactie **Kleur en contrast** (witbalans en zwart- en witpunt) is verwijderd: een vaste correctie pakt
+  niet bij elke scan goed uit. De kleuren blijven nu zoals de scanner ze levert. Bestaande projecten veranderen pas
+  als je ze opnieuw verwerkt.
+
 **0.6.2**
 - Nieuw project: kies je een cd uit je collectie, dan kiest de app de verpakking zelf aan de hand van de
   formaatomschrijving op Discogs (bv. Cardsleeve → kartonnen hoes, Digipak, Slimline, Single → CD-single). Noemt

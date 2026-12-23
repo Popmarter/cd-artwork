@@ -39,7 +39,7 @@ def run(out_file: str) -> int:
         Image.fromarray(bed).save(orig, dpi=(dpi, dpi), compression="tiff_lzw")
         arch = tmp / "archief.tif"
         res = imaging.process(orig, arch, border_px=3, expected_mm=(120, 120),
-                              enhance_opts={"do_descreen": True, "do_dust": True, "do_color": True})
+                              enhance_opts={"do_descreen": True, "do_dust": True})
         jpg = imaging.export_jpeg(arch, tmp / "01 Booklet voorkant.jpg", trim=3, border=3)
         flac = imaging.export_jpeg(arch, tmp / "cover.jpg", long_side=1400, quality=90, max_bytes=1_000_000, trim=3)
         result = {

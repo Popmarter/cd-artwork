@@ -163,7 +163,7 @@ class ScanPage(QWidget):
         t.setStyleSheet("font-weight:600;")
         alay.addWidget(t)
         for line in ("Origineel opslaan (onaangeroerd)", "Rechtzetten en bijsnijden",
-                     "Ontrasteren, stof weg, kleur en contrast", "Archief-TIFF, FLAC-tag-JPEG, Discogs-JPEG"):
+                     "Ontrasteren en stof weghalen", "Archief-TIFF, FLAC-tag-JPEG, Discogs-JPEG"):
             lb = label(line, wrap=True)
             lb.setStyleSheet(f"color:{theme.INK2};")
             alay.addWidget(lb)
@@ -355,7 +355,7 @@ class ScanPage(QWidget):
                 self.busy_text.setText(f"NAPS2 scant met het profiel {prof}. Laat de klep dicht tot het klaar is.")
             else:
                 self.busy_title.setText("Standaardacties worden toegepast…")
-                self.busy_text.setText("Rechtzetten, bijsnijden, ontrasteren, stof weg, kleur en contrast, "
+                self.busy_text.setText("Rechtzetten, bijsnijden, ontrasteren, stof weg, "
                                        "en de JPEG's voor FLAC-tags en Discogs.")
             return
         if st.status in ("review", "ok"):

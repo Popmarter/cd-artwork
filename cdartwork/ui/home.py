@@ -234,7 +234,6 @@ STEPS = [
     ("Bijsnijden", "Op de rand van het artwork; een disc wordt rond uitgesneden, met de tekst recht."),
     ("Ontrasteren", "Het drukraster dempen zodat er geen moiré ontstaat bij verkleinen."),
     ("Stof en vlekjes", "Losse stofjes en haartjes weg; niets dat aan tekst of beeld vastzit."),
-    ("Kleur en contrast", "Witbalans op het papier, zwart- en witpunt; geen extra verzadiging."),
     ("Uitvoer maken", "Archief-TIFF, en per JPEG verkleinen, licht verscherpen en naar sRGB."),
 ]
 
@@ -316,10 +315,8 @@ class PipelinePage(QScrollArea):
         form.addRow("", self.naps_status)
         self.c_descreen = QCheckBox("Ontrasteren (drukraster dempen)")
         self.c_dust = QCheckBox("Stof en vlekjes weghalen")
-        self.c_color = QCheckBox("Kleur en contrast (witbalans, zwart- en witpunt)")
         form.addRow("Verbeteren", self.c_descreen)
         form.addRow("", self.c_dust)
-        form.addRow("", self.c_color)
         self.flac_side = QSpinBox(minimum=500, maximum=3000, singleStep=100, suffix=" px")
         self.flac_q = QSpinBox(minimum=60, maximum=100, suffix=" %")
         form.addRow("FLAC-tags", _row(label("lange zijde"), self.flac_side, label("kwaliteit"), self.flac_q))
@@ -346,7 +343,6 @@ class PipelinePage(QScrollArea):
         self.profile.setText(s.naps2_profile)
         self.c_descreen.setChecked(s.descreen)
         self.c_dust.setChecked(s.dust)
-        self.c_color.setChecked(s.color)
         self.flac_side.setValue(s.flac_long_side)
         self.flac_q.setValue(s.flac_quality)
         self.disc_side.setValue(s.discogs_long_side)
@@ -403,12 +399,11 @@ class PipelinePage(QScrollArea):
                           s.disc_border_px) != (
             self.flac_side.value(), self.flac_q.value(), self.disc_side.value(), self.disc_q.value(),
             self.border.value(), self.disc_border.value())
-        changed_actions = (s.descreen, s.dust, s.color) != (self.c_descreen.isChecked(), self.c_dust.isChecked(),
-                                                             self.c_color.isChecked())
+        changed_actions = (s.descreen, s.dust) != (self.c_descreen.isChecked(), self.c_dust.isChecked())
         s.archive_root = self.root.text().strip() or s.archive_root
         s.naps2_console = self.console.text().strip()
         s.naps2_profile = self.profile.text().strip() or s.naps2_profile
-        s.descreen, s.dust, s.color = (self.c_descreen.isChecked(), self.c_dust.isChecked(), self.c_color.isChecked())
+        s.descreen, s.dust = self.c_descreen.isChecked(), self.c_dust.isChecked()
         s.flac_long_side, s.flac_quality = self.flac_side.value(), self.flac_q.value()
         s.discogs_long_side, s.discogs_quality = self.disc_side.value(), self.disc_q.value()
         s.border_px = self.border.value()

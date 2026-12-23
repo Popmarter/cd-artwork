@@ -1,4 +1,4 @@
-"""De standaardacties: rechtzetten, bijsnijden, ontrasteren, stof weg, kleur en contrast, en de JPEG-uitvoer."""
+"""De standaardacties: rechtzetten, bijsnijden, ontrasteren, stof weg, en de JPEG-uitvoer."""
 from __future__ import annotations
 
 import io
@@ -629,48 +629,8 @@ def remove_dust(img: np.ndarray, dpi: float) -> tuple[np.ndarray, int]:
     return out, count
 
 
-def color_levels(img: np.ndarray) -> tuple[np.ndarray, str]:
-    """Witbalans op het (bijna) witte papier, en zwart- en witpunt op 0,1 % van de pixels. Geen extra verzadiging.
-    De correctie is begrensd, zodat bewust gekleurd of donker artwork niet wordt 'rechtgetrokken'."""
-    h, w = img.shape[:2]
-    f = min(1.0, 1200 / max(h, w))
-    small = cv2.resize(img, (max(1, round(w * f)), max(1, round(h * f))), interpolation=cv2.INTER_AREA) if f < 1 else img
-    px = small.reshape(-1, 3).astype(np.float32)
-    lum = px @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-    notes = []
-    gains = np.ones(3, np.float32)
-    bright = px[(lum >= np.percentile(lum, 98)) & (px.max(axis=1) - px.min(axis=1) < 30) & (lum > 190)]
-    paper = len(bright) > 0.005 * len(px)
-    if paper:
-        m = bright.mean(axis=0)
-        gains = np.clip(m.mean() / np.maximum(m, 1), 0.92, 1.08)
-        if np.abs(gains - 1).max() > 0.01:
-            notes.append("witbalans op het papier")
-        else:
-            gains[:] = 1
-    lum = (px * gains) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
-    lo, hi = np.percentile(lum, 0.1), np.percentile(lum, 99.9)
-    if hi < 200 or not paper:  # geen wit papier in beeld: gekleurd of donker artwork blijft zoals het is
-        lo, hi = 0.0, 255.0
-    else:
-        lo = float(min(lo, 30.0)) if lo > 4 else 0.0
-        hi = float(hi) if hi < 251 else 255.0
-    if (hi - lo) < 255 * 0.74:  # nooit meer dan ca. 35 % oprekken; het witpunt gaat voor
-        lo = max(0.0, hi - 255 * 0.74)
-    if lo or hi < 255:
-        notes.append(f"zwartpunt {lo:.0f}, witpunt {hi:.0f}")
-    if not notes:
-        return img, "niets nodig"
-    v = np.arange(256, dtype=np.float32)
-    chans = []
-    for c in range(3):
-        lut = np.clip((v * gains[c] - lo) * 255.0 / (hi - lo), 0, 255).astype(np.uint8)
-        chans.append(cv2.LUT(img[:, :, c], lut))
-    return np.dstack(chans), ", ".join(notes)
-
-
 def enhance(img: np.ndarray, dpi: float, *, do_descreen: bool = True, do_dust: bool = True,
-            do_color: bool = True) -> tuple[np.ndarray, list[list[str]]]:
+            **_old) -> tuple[np.ndarray, list[list[str]]]:
     actions: list[list[str]] = []
     if do_descreen:
         img, note = descreen(img, dpi)
@@ -678,9 +638,6 @@ def enhance(img: np.ndarray, dpi: float, *, do_descreen: bool = True, do_dust: b
     if do_dust:
         img, n = remove_dust(img, dpi)
         actions.append(["Stof en vlekjes", f"{n} vlekje{'' if n == 1 else 's'} weggehaald" if n else "niets gevonden"])
-    if do_color:
-        img, note = color_levels(img)
-        actions.append(["Kleur en contrast", note])
     return img, actions
 
 

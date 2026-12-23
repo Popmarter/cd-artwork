@@ -20,7 +20,7 @@ def meta_for(prj: Project, part: Part) -> dict[str, str]:
 
 
 def enhance_opts(s: Settings) -> dict:
-    return {"do_descreen": s.descreen, "do_dust": s.dust, "do_color": s.color}
+    return {"do_descreen": s.descreen, "do_dust": s.dust}
 
 
 def process_part(prj: Project, part: Part, s: Settings, keep_approved: bool = False) -> None:

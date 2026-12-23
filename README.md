@@ -39,10 +39,9 @@ het vel rechtop en gebruikt alleen de voorkant als `cover.jpg`. Een cd-single in
    wit met een eigen witte rand (in px, instelbaar)
 5. Ontrasteren: het drukraster dempen tegen moiré, daarna randen en tekst voorzichtig terug aanscherpen
 6. Stof en vlekjes weg (alleen losse vlekjes tot ca. 0,15 mm, niets wat aan tekst of beeld vastzit)
-7. Kleur en contrast: witbalans op het papier en zwart- en witpunt, begrensd en alleen als er wit papier in beeld is
-8. Uitvoer: archief-TIFF, en per JPEG verkleinen, licht verscherpen en naar sRGB
+7. Uitvoer: archief-TIFF, en per JPEG verkleinen, licht verscherpen en naar sRGB
 
-Ontrasteren, stof en kleur zijn los aan of uit te zetten bij *Standaardacties*.
+Ontrasteren en stof zijn los aan of uit te zetten bij *Standaardacties*.
 
 ## Installeren
 

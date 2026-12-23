@@ -242,27 +242,13 @@ def test_dust_removed_details_kept():
     assert np.array_equal(out[250:340, 30:200], img[250:340, 30:200])
 
 
-def test_color_levels_bounded():
-    # vergeeld, flets papier met donkere tekst: wordt neutraler en krijgt meer contrast
-    img = np.full((300, 300, 3), (228, 222, 205), np.uint8)
-    img[100:120, 50:250] = (40, 40, 45)
-    out, note = imaging.color_levels(img)
-    paper = out[10, 10].astype(int)
-    assert paper.max() - paper.min() < (228 - 205) and "witpunt" in note
-    # bewust donker artwork wordt niet opgerekt
-    dark = np.full((300, 300, 3), (20, 30, 60), np.uint8)
-    dark[:150] = (60, 40, 30)
-    out2, note2 = imaging.color_levels(dark)
-    assert np.abs(out2.astype(int) - dark.astype(int)).max() <= 1 and note2 == "niets nodig"
-
-
 def test_process_reports_actions(tmp_path):
     src = tmp_path / "o.tif"
     make_scan(src, 2.0, dpi=600)
     res = imaging.process(src, tmp_path / "a.tif", expected_mm=(120, 120),
-                          enhance_opts={"do_descreen": True, "do_dust": True, "do_color": True})
+                          enhance_opts={"do_descreen": True, "do_dust": True})
     names = [a[0] for a in res.actions]
-    assert names == ["Rechtgezet", "Bijgesneden op de rand", "Ontrasterd", "Stof en vlekjes", "Kleur en contrast"]
+    assert names == ["Rechtgezet", "Bijgesneden op de rand", "Ontrasterd", "Stof en vlekjes"]
     assert "klopt met het formaat" in res.actions[1][1]
     assert "2,0" in res.actions[0][1]
 
