@@ -154,11 +154,24 @@ class FinishPage(QWidget):
             pattern = "*.tif" if folder in (ORIG, ARCH) else "*.jpg"
             n, size = folder_summary(prj.folder / folder, pattern)
             total.setText(f"{n} bestand{'' if n == 1 else 'en'} · {_size(size)}")
-            jpgs = sorted((prj.folder / FLAC).glob("*.jpg")) if folder != DISCOGS else sorted((prj.folder / DISCOGS).glob("*.jpg"))
-            for f in jpgs[:7]:
-                img = load_image(f, 160)
-                if img is None:
+            # elke kaart toont de bestanden uit zijn eigen map, dus bij het archief de volledige scan
+            for f in sorted((prj.folder / folder).glob(pattern))[:7]:
+                pm = self._thumb(f)
+                if pm is None:
                     continue
                 th = QLabel()
-                th.setPixmap(QPixmap.fromImage(img).scaledToHeight(40, Qt.SmoothTransformation))
+                th.setPixmap(pm)
+                th.setToolTip(f.name)
                 thumbs.addWidget(th)
+
+    def _thumb(self, f) -> QPixmap | None:
+        """Miniatuur van 40 px hoog; TIFF's van 600 dpi zijn traag te laden, dus onthouden per bestand en wijzigdatum."""
+        try:
+            key = (str(f), f.stat().st_mtime)
+        except OSError:
+            return None
+        cache = self.__dict__.setdefault("_thumbs", {})
+        if key not in cache:
+            img = load_image(f, 400)
+            cache[key] = None if img is None else QPixmap.fromImage(img).scaledToHeight(40, Qt.SmoothTransformation)
+        return cache[key]

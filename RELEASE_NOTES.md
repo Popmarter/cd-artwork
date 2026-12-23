@@ -1,3 +1,7 @@
+**0.6.1**
+- Afronden: elke map toont miniaturen van zijn eigen bestanden. Bij Originelen en Archief zie je dus de volledige
+  scan (bij een CD-single het hele uitklapvel), niet meer alleen de voorkant uit de FLAC-tags.
+
 **0.6.0**
 - Nieuwe verpakking **CD-single**: het uitklapvel uit een smal singledoosje (flap, rug, voorkant en achterkant aan
   één stuk, ongeveer 281 × 121 mm). De app draait het vel aan de hand van de vouwen rechtop en zet alleen de voorkant
