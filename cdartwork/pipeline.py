@@ -5,7 +5,7 @@ from pathlib import Path
 
 from cdartwork import imaging
 from cdartwork.config import Settings
-from cdartwork.parts import Part
+from cdartwork.parts import FOLDOUT_TOL_MM, Part
 from cdartwork.project import DISCOGS, DONE, FLAC, Project, now, set_readonly, sha256
 
 
@@ -37,8 +37,9 @@ def process_part(prj: Project, part: Part, s: Settings, keep_approved: bool = Fa
         orig, prj.archive(part), border_px=s.disc_border_px if disc else s.border_px,
         background=(255, 255, 255) if disc else tuple(s.background), shape="circle" if disc else "rect",
         expected_mm=part.expected_mm, override=st.override, warn_angle=s.warn_angle,
-        max_auto_angle=s.max_auto_angle, warn_size_mm=s.warn_size_mm, meta=meta_for(prj, part),
-        enhance_opts=enhance_opts(s), default_quarter=s.default_quarter)
+        max_auto_angle=s.max_auto_angle, warn_size_mm=max(s.warn_size_mm, FOLDOUT_TOL_MM) if part.foldout else s.warn_size_mm, meta=meta_for(prj, part),
+        enhance_opts=enhance_opts(s), default_quarter=s.default_quarter,
+        find_cover=part.kind == "single_outer")
     st.angle = res.angle
     st.quarter = res.quarter
     st.size_px = list(res.size_px)
@@ -46,6 +47,7 @@ def process_part(prj: Project, part: Part, s: Settings, keep_approved: bool = Fa
     st.dpi = res.dpi
     st.warnings = res.warnings
     st.actions = res.actions
+    st.front = list(res.front or [])
     st.status = "ok" if (keep_approved and was_ok) else "review"
     st.error = ""
     prj.add_log(f"Verwerkt: {part.label}, hoek {res.angle:+.2f}°, {res.size_mm[0]} × {res.size_mm[1]} mm")
@@ -76,7 +78,10 @@ def _flac_plan(prj: Project, s: Settings) -> dict[str, tuple[Part, dict]]:
         if not name or name in plan:
             name = imaging.discogs_name(n, p.label)
             n += 1
-        plan[name] = (p, _disc_kw(p, s, kw))
+        opts = _disc_kw(p, s, kw)
+        if name == "cover.jpg" and prj.state(p).front:  # uitklapvel: alleen de voorkant
+            opts = {**opts, "box": tuple(prj.state(p).front)}
+        plan[name] = (p, opts)
     return plan
 
 

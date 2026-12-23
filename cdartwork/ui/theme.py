@@ -73,7 +73,7 @@ QPushButton#navItem:hover {{ background: #EAEAEA; }}
 QPushButton#navItem:checked {{ background: #EAEAEA; font-weight: 600; }}
 QPushButton#chip {{ border-radius: 14px; padding: 4px 12px; }}
 QPushButton#chip:checked {{ background: {BRAND_BG}; border-color: {BRAND}; color: {BRAND_FG}; }}
-QPushButton#pack {{ border-radius: 4px; padding: 14px 6px; }}
+QPushButton#pack {{ border-radius: 4px; padding: 14px 3px; }}
 QPushButton#pack:checked {{ background: {BRAND_BG}; border: 2px solid {BRAND}; color: {BRAND_FG}; font-weight: 600; }}
 QPushButton#seg {{ border-radius: 0; border: 0; border-right: 1px solid {STROKE}; padding: 5px 14px; }}
 QPushButton#seg:checked {{ background: {BRAND_BG}; color: {BRAND_FG}; font-weight: 600; }}

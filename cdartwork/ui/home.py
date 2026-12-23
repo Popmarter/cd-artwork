@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QFileDialog, QFormLayout, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
                                QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from cdartwork import __version__, naps2
 from cdartwork.project import FLAC, Project, find_projects
 from cdartwork.ui import theme
+from cdartwork.ui.dialogs import DiscogsDialog
 from cdartwork.ui.widgets import badge, card, label, line_icon, load_image
 
 if TYPE_CHECKING:
@@ -244,8 +245,8 @@ class PipelinePage(QScrollArea):
         self.main = main
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        body = QWidget()
-        body.setStyleSheet(f"background:{theme.LAYER};")
+        body = QWidget(objectName="page")
+        body.setStyleSheet(f"QWidget#page {{ background:{theme.LAYER}; }}")  # alleen de pagina zelf, niet de knoppen erop
         self.setWidget(body)
         lay = QVBoxLayout(body)
         lay.setContentsMargins(40, 32, 40, 32)
@@ -300,6 +301,11 @@ class PipelinePage(QScrollArea):
         pick = QPushButton("Kiezen…")
         pick.clicked.connect(self.pick_root)
         form.addRow("Archiefmap", _row(self.root, pick))
+        self.discogs_status = label("")
+        self.discogs_status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        link = QPushButton("Koppelen…")
+        link.clicked.connect(self.link_discogs)
+        form.addRow("Discogs-collectie", _row(self.discogs_status, link))
         self.console = QLineEdit()
         pick2 = QPushButton("Kiezen…")
         pick2.clicked.connect(self.pick_console)
@@ -335,6 +341,7 @@ class PipelinePage(QScrollArea):
     def refresh(self):
         s = self.main.s
         self.root.setText(s.archive_root)
+        self.show_discogs()
         self.console.setText(s.naps2_console)
         self.profile.setText(s.naps2_profile)
         self.c_descreen.setChecked(s.descreen)
@@ -369,6 +376,16 @@ class PipelinePage(QScrollArea):
                     f.setBold(True)
                     it.setFont(f)
                 self.specs.setItem(r, c, it)
+
+    def show_discogs(self):
+        s = self.main.s
+        self.discogs_status.setText(f"Verbonden als {s.discogs_user} · map {s.discogs_folder_name}" if s.discogs_ready
+                                    else "Nog niet gekoppeld; nodig voor een nieuw project")
+
+    def link_discogs(self):
+        if DiscogsDialog(self.main.s, self).exec():
+            self.show_discogs()
+            self.main.new_page.collection_changed()
 
     def pick_root(self):
         d = QFileDialog.getExistingDirectory(self, "Archiefmap kiezen", self.root.text() or str(Path.home()))

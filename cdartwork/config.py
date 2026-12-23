@@ -73,7 +73,15 @@ class Settings:
     max_auto_angle: float = 15.0
     warn_angle: float = 5.0
     warn_size_mm: float = 3.0
+    discogs_token: str = ""  # persoonlijk token; alleen gebruikt om de eigen collectie te lezen
+    discogs_user: str = ""
+    discogs_folder: int = 0  # 0 = hele collectie
+    discogs_folder_name: str = ""
     recent: list[str] = field(default_factory=list)
+
+    @property
+    def discogs_ready(self) -> bool:
+        return bool(self.discogs_token and self.discogs_user)
 
     @classmethod
     def path(cls) -> Path:

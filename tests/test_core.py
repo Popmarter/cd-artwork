@@ -110,6 +110,7 @@ def test_checklist_counts():
     assert [p.label for p in checklist("digipak", 0, disc=False)] == [
         "Digipak voorkant", "Digipak achterkant", "Digipak binnenkant links", "Digipak binnenkant rechts"]
     assert [p.kind for p in checklist("sleeve")] == ["sleeve_front", "sleeve_back", "disc"]
+    assert [p.kind for p in checklist("single")] == ["single_outer", "single_inside", "disc"]
     sp, pos = next_spread(checklist("jewel", 8))
     assert sp.label == "Booklet p. 08–09" and pos == 4
 
@@ -352,3 +353,123 @@ def test_disc_cut_round_and_upright(tmp_path):
     assert out[h, h].min() > 250  # middengat wit
     names = [a[0] for a in res.actions]
     assert names[:3] == ["Rechtgezet", "Rondom uitgesneden", "Middengat"]
+
+
+# ---------------------------------------------------------------- cd-single
+
+def make_foldout(path, dpi=300, quarter=1, folds=True):
+    """Uitklapvel (flap | rug | voorkant | achterkant) op een A4-glasplaat, een kwartslag gedraaid."""
+    px = dpi / 25.4
+    mm = lambda v: int(round(v * px))
+    art = np.full((mm(121), mm(281), 3), (40, 40, 60), np.uint8)
+    art[:, mm(18.6):mm(155.8)] = (150, 40, 40)  # voorkant rood
+    art[:, mm(155.8):] = (40, 110, 50)  # achterkant groen
+    cv2.rectangle(art, (mm(24), mm(6)), (mm(150), mm(114)), (190, 170, 60), -1)  # randen van vlakken zijn geen vouw
+    if folds:
+        for x in (18.6, 155.8):
+            art[:, mm(x) - 2:mm(x) + 2] = 215
+    bed = np.full((mm(297), mm(216), 3), 238, np.uint8)
+    a = np.rot90(art, quarter)
+    bed[mm(8):mm(8) + a.shape[0], mm(40):mm(40) + a.shape[1]] = a
+    Image.fromarray(bed).save(path, dpi=(dpi, dpi))
+
+
+@pytest.mark.parametrize("lying", [1, 3])
+def test_single_upright_and_front_only_cover(tmp_path, lying):
+    from cdartwork import pipeline
+    from cdartwork.config import Settings
+    s = Settings()
+    prj = Project.create(tmp_path, Release(artist="A", title="T", packaging="single"), checklist("single"))
+    p = prj.parts[0]
+    make_foldout(prj.original(p), quarter=lying)
+    pipeline.process_part(prj, p, s)
+    st = prj.state(p)
+    assert st.quarter == 4 - lying and not [w for w in st.warnings if "dpi" not in w]
+    pipeline.rebuild_outputs(prj, s)
+    cover = np.asarray(Image.open(prj.folder / "3 FLAC-tags" / "cover.jpg")).astype(int)
+    assert abs(cover.shape[1] / cover.shape[0] - 135.7 / 115.8) < 0.03
+    for col in (cover[:, 4], cover[:, -5]):  # links en rechts nog net de voorkant, geen rug, vouw of achterkant
+        assert np.abs(col.mean(axis=0) - [150, 40, 40]).max() < 25
+    sheet = Image.open(prj.folder / "4 Discogs" / "01 Hoes buitenkant.jpg")
+    assert sheet.width > 2.2 * sheet.height  # het hele vel, liggend
+    prj.save()
+    assert Project.load(prj.folder).state(p).front == st.front
+
+
+def test_single_without_visible_folds_warns(tmp_path):
+    src = tmp_path / "o.tif"
+    make_foldout(src, folds=False)
+    kw = dict(expected_mm=(281, 121), warn_size_mm=10, find_cover=True)
+    res = imaging.process(src, tmp_path / "a.tif", **kw)
+    assert res.quarter == 3 and res.front and any("Vouwen" in w for w in res.warnings)
+    res = imaging.process(src, tmp_path / "a.tif", override={"quarter": 1}, **kw)
+    assert res.quarter == 1  # D gaat voor
+
+
+# ---------------------------------------------------------------- Discogs-collectie
+
+def disc_info(rid, artist, title, fmt="CD", **kw):
+    return {"id": rid, "title": title, "year": 1993, "artists": [{"name": artist, "join": ""}],
+            "labels": [{"name": "Island Records (2)", "catno": "CID 573"}],
+            "formats": [{"name": fmt, "descriptions": ["Single"]}], **kw}
+
+
+class FakeDiscogs:
+    """Vervangt urlopen: twee pagina's collectie, met een lp, een dubbel exemplaar en één keer een 429."""
+
+    def __init__(self):
+        self.urls, self.busy = [], True
+
+    def __call__(self, req, timeout=0):
+        import io
+        import urllib.error
+        from urllib.parse import parse_qs, urlparse
+        assert req.get_header("Authorization") == "Discogs token=geheim"
+        u = urlparse(req.full_url)
+        self.urls.append(req.full_url)
+        if u.path == "/oauth/identity":
+            d = {"username": "bas t"}
+        elif u.path == "/users/bas%20t/collection/folders":
+            d = {"folders": [{"id": 1, "name": "Uncategorized", "count": 1}, {"id": 7, "name": "Cd's", "count": 4},
+                             {"id": 0, "name": "All", "count": 5}]}
+        elif u.path == "/users/bas%20t/collection/folders/7/releases":
+            page = int(parse_qs(u.query)["page"][0])
+            if page == 2 and self.busy:
+                self.busy = False
+                raise urllib.error.HTTPError(req.full_url, 429, "", {}, None)
+            rows = {1: [disc_info(11, "Björk (3)", "Play Dead"), disc_info(12, "Iemand", "Een lp", "Vinyl")],
+                    2: [disc_info(11, "Björk (3)", "Play Dead"), disc_info(13, "Crowded House", "Weather With You")]}
+            d = {"pagination": {"pages": 2}, "releases": [{"basic_information": r} for r in rows[page]]}
+        else:
+            raise urllib.error.HTTPError(req.full_url, 404, "", {}, None)
+        return io.BytesIO(json.dumps(d).encode())
+
+
+def test_discogs_collection(tmp_path, monkeypatch):
+    from cdartwork import discogs_api as da
+    from cdartwork.config import Settings
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    c = da.Client("geheim", FakeDiscogs(), wait=0)
+    user = c.identity()
+    assert [f["name"] for f in c.folders(user)] == ["Hele collectie", "Cd's", "Uncategorized"]
+    coll = c.collection(user, 7)
+    assert [i.id for i in coll.items] == [11, 13] and coll.skipped == 1
+    assert [i.id for i in coll.search("bjork cid 573")] == [11] and coll.search("vinyl") == []
+    rel = coll.items[0].release("single")
+    assert (rel.artist, rel.year, rel.label, rel.catno, rel.discogs_id) == ("Björk", "1993", "Island Records", "CID 573", "11")
+    da.save_cache(coll)
+    s = Settings(discogs_token="geheim", discogs_user=user, discogs_folder=7)
+    assert da.load_cache(s) == coll
+    s.discogs_folder = 1  # andere map: de oude lijst geldt niet
+    assert da.load_cache(s).items == []
+    with pytest.raises(da.DiscogsError):
+        c.collection(user, 99)
+
+
+def test_discogs_artist_names():
+    from cdartwork.discogs_api import parse_item
+    i = parse_item({"id": 5, "title": "X", "year": 0, "labels": [{"name": "L", "catno": "none"}],
+                    "artists": [{"name": "A (2)", "join": "&"}, {"name": "B", "anv": "Bee", "join": ","},
+                                {"name": "C", "join": ""}],
+                    "formats": [{"name": "Box Set"}, {"name": "CD", "text": "Digipak"}]})
+    assert (i.artist, i.year, i.catno, i.format) == ("A & Bee, C", "", "", "Box Set, CD, Digipak")

@@ -40,6 +40,7 @@ class Result:
     warnings: list[str] = field(default_factory=list)
     quarter: int = 0  # aantal kwartslagen tegen de klok in na het bijsnijden
     actions: list[list[str]] = field(default_factory=list)  # [naam, toelichting] per standaardactie
+    front: tuple[int, int, int, int] | None = None  # voorkant op een uitklapvel, in px binnen de witte rand
 
 
 class NoArtwork(Exception):
@@ -328,6 +329,59 @@ def add_border(img: np.ndarray, px: int, color=(255, 255, 255)) -> np.ndarray:
     if px <= 0:
         return img
     return cv2.copyMakeBorder(img, px, px, px, px, cv2.BORDER_CONSTANT, value=tuple(int(c) for c in color))
+
+
+# ---------------------------------------------------------------- cd-single: voorkant op het uitklapvel
+
+FOLD_FRONT_MM = 137.2  # breedte van de voorkant: van de vouw naast de rug tot de middelste vouw
+FOLD_MID_MM = (145.0, 162.0)  # waar de middelste vouw ligt, vanaf de linkerkant (flap en rug) van het vel
+FOLD_MID_DEFAULT_MM = 155.8
+FOLD_MIN = 5.0  # zo duidelijk (grijswaarden) moet een vouwlijn minstens zijn
+
+
+def _crease_profile(img: np.ndarray, dpi: float, per_mm: int = 10) -> np.ndarray:
+    """Per 0,1 mm hoe duidelijk daar een doorlopende, verticale vouwlijn zit: een smal lijntje dat lichter of
+    donkerder is dan beide kanten ernaast. De rand van een kleurvlak telt dus niet mee."""
+    f = per_mm / (dpi / 25.4)
+    small = cv2.resize(img, (max(1, round(img.shape[1] * f)), max(1, round(img.shape[0] * f))), interpolation=cv2.INTER_AREA)
+    g = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    h, w = g.shape
+    rows = g[int(h * 0.1):int(h * 0.9)]
+    soft = cv2.blur(rows, (3, 1))
+    best = np.zeros(w, np.float32)
+    for d in (4, 6):
+        left, right = np.roll(soft, d, axis=1), np.roll(soft, -d, axis=1)
+        for line in (np.minimum(rows - left, rows - right), np.minimum(left - rows, right - rows)):
+            best = np.maximum(best, np.clip(line, -15, 15).mean(axis=0))
+    best[:20] = best[-20:] = 0
+    return best
+
+
+def _peak(prof: np.ndarray, lo_mm: float, hi_mm: float, per_mm: int = 10) -> tuple[float, float]:
+    """(plek in mm, sterkte) van de duidelijkste vouwlijn tussen lo en hi."""
+    a, b = max(0, round(lo_mm * per_mm)), min(len(prof), round(hi_mm * per_mm))
+    if b <= a:
+        return 0.0, 0.0
+    i = a + int(np.argmax(prof[a:b]))
+    return i / per_mm, float(prof[i])
+
+
+def find_front(img: np.ndarray, dpi: float) -> tuple[tuple[int, int, int, int], float]:
+    """Voorkant op een rechtopstaand uitklapvel (flap | rug | voorkant | achterkant), en hoe duidelijk de middelste
+    vouw is. Het vel is links langer dan rechts, dus op zijn kop is er op die plek geen vouw: zo is te zien wat boven is."""
+    prof = _crease_profile(img, dpi)
+    mid, score = _peak(prof, *FOLD_MID_MM)
+    if score < FOLD_MIN:
+        mid = FOLD_MID_DEFAULT_MM
+    spine, s2 = _peak(prof, mid - FOLD_FRONT_MM - 1.5, mid - FOLD_FRONT_MM + 1.5)
+    if s2 < FOLD_MIN:
+        spine = mid - FOLD_FRONT_MM
+    px = dpi / 25.4
+    h, w = img.shape[:2]
+    # net binnen de vouwen; boven en onder valt het smalle randje weg waar het vel bij de flap inspringt
+    x0, x1 = round((spine + 0.5) * px), round((mid - 1.0) * px)
+    y0 = round(2.6 * px)
+    return (max(0, x0), y0, min(w, x1), h - y0), score
 
 
 # ---------------------------------------------------------------- disc: rond uitsnijden
@@ -671,9 +725,10 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
             expected_mm: tuple[float, float] | None = None, override: dict | None = None,
             warn_angle: float = 5.0, max_auto_angle: float = 15.0, warn_size_mm: float = 3.0,
             meta: dict[str, str] | None = None, orient=None, enhance_opts: dict | None = None,
-            default_quarter: int = 1, shape: str = "rect") -> Result:
+            default_quarter: int = 1, shape: str = "rect", find_cover: bool = False) -> Result:
     """orient(img) -> 1 of 3: kiest de kwartslag als het artwork dwars op de glasplaat lag (bijv. een
-    opengeslagen booklet van 240 mm dat alleen in de lengte op een A4-glasplaat past)."""
+    opengeslagen booklet van 240 mm dat alleen in de lengte op een A4-glasplaat past).
+    find_cover: uitklapvel van een cd-single; zoekt de voorkant en draait het vel aan de hand van de vouwen rechtop."""
     img, dpi, icc = load(original)
     if shape == "circle":
         return _process_circle(img, dpi, icc, archive, border_px, background, override, meta, enhance_opts)
@@ -691,6 +746,16 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
         if (out.shape[1] > out.shape[0]) != landscape_expected:
             quarter = orient(out) if orient else default_quarter
     quarter = quarter or 0
+    front, fold_ok = None, True
+    if find_cover and max(out.shape[:2]) / dpi * 25.4 > 200:  # korter: geen opengevouwen vel
+        fixed = override is not None and override.get("quarter") is not None
+        if not fixed:  # liggend maken; standaard rechtsom, tenzij de vouwen laten zien dat het andersom moet
+            quarter = 3 if out.shape[0] > out.shape[1] else 0
+        tries = [quarter] if fixed else [quarter, (quarter + 2) % 4]
+        found = {q: find_front(np.ascontiguousarray(np.rot90(out, q)), dpi) for q in tries}
+        quarter = max(tries, key=lambda q: found[q][1] if found[q][1] >= FOLD_MIN else 0.0)
+        front, score = found[quarter]
+        fold_ok = score >= FOLD_MIN
     if quarter:
         out = np.ascontiguousarray(np.rot90(out, quarter))
     actions = [["Rechtgezet", f"{used:+.1f}° gedraaid".replace(".", ",") if abs(used) >= 0.05 else "lag al recht"]]
@@ -700,6 +765,10 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
         out, more = enhance(out, dpi, **enhance_opts)
     else:
         more = []
+    if front:
+        fw, fh = ((front[2] - front[0]) / dpi * 25.4, (front[3] - front[1]) / dpi * 25.4)
+        more.append(["Voorkant voor cover.jpg", (f"{fw:.0f} × {fh:.0f} mm, " +
+                                                 ("tussen de vouwen" if fold_ok else "op de gebruikelijke plek"))])
     out = add_border(out, border_px, background)
     save_tiff(out, archive, dpi, icc, meta or {})
     h, w = out.shape[:2]
@@ -713,6 +782,8 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
     actions.append(["Bijgesneden op de rand", size_note])
     actions += more
     warnings: list[str] = []
+    if front and not fold_ok:
+        warnings.append("Vouwen niet duidelijk gevonden: kijk of het vel rechtop staat (D draait) en of cover.jpg klopt")
     if dpi < 590:
         warnings.append(f"Gescand op {dpi:.0f} dpi in plaats van 600: NAPS2-profiel controleren en opnieuw scannen")
     if not override:
@@ -730,7 +801,7 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
             if d > warn_size_mm:
                 warnings.append(f"Formaat {mm[0]:.1f} × {mm[1]:.1f} mm wijkt af van {ew:.0f} × {eh:.0f} mm")
     return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings, quarter=quarter,
-                  actions=actions)
+                  actions=actions, front=front)
 
 
 def _process_circle(img, dpi, icc, archive, border_px, background, override, meta, enhance_opts) -> Result:

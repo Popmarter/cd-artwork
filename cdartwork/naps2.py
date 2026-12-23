@@ -91,9 +91,10 @@ def gui_exe(console: str) -> Path:
     return Path(console).with_name("NAPS2.exe")
 
 
-def scan_args(output: Path, profile: str, use_profile: bool = True) -> list[str]:
+def scan_args(output: Path, profile: str, use_profile: bool = True, full_glass: bool = False) -> list[str]:
+    """full_glass: de hele glasplaat (A4), voor onderdelen die langer zijn dan 260 mm; alleen zonder eigen profiel."""
     args = ["-o", str(output), "--tiffcomp", "lzw", "-f", "-v"]
-    args += ["-p", profile] if use_profile else FALLBACK_ARGS
+    args += ["-p", profile] if use_profile else ["a4" if full_glass and a == "260x160mm" else a for a in FALLBACK_ARGS]
     return args
 
 

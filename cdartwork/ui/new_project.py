@@ -4,16 +4,22 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit,
-                               QPushButton, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLineEdit, QListWidget,
+                               QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
-from cdartwork import naps2
+from cdartwork import discogs_api, naps2
 from cdartwork.parts import DEFAULT_PAGES, KINDS, PACKAGES, Part, checklist
 from cdartwork.project import Release
+from cdartwork.ui.dialogs import DiscogsDialog
 from cdartwork.ui.widgets import card, label, line_icon
 
 if TYPE_CHECKING:
     from cdartwork.ui.main_window import MainWindow
+
+
+MAX_ROWS = 200  # zoveel cd's tegelijk in de lijst; verder zoek je
+SYNC_AFTER = 15 * 60  # s; is de bewaarde lijst ouder, dan wordt hij bij het openen bijgewerkt
 
 
 class PagesBox(QComboBox):
@@ -40,6 +46,9 @@ class NewProjectPage(QWidget):
         super().__init__()
         self.main = main
         self.parts: list[Part] = []
+        self.coll = discogs_api.Collection()
+        self.syncing: tuple | None = None  # (token, gebruiker, map) die nu wordt opgehaald
+        self.sync_error = ""
         self.checks: list[QCheckBox] = []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -64,32 +73,39 @@ class NewProjectPage(QWidget):
         left.setSpacing(16)
 
         rel, rl = card()
-        rl.addWidget(label("Release", "h2"))
-        g = QGridLayout()
-        g.setHorizontalSpacing(12)
-        g.setVerticalSpacing(4)
-        self.artist, self.title, self.year = QLineEdit(), QLineEdit(), QLineEdit()
-        self.catno, self.discogs = QLineEdit(), QLineEdit()
-        self.discogs.setPlaceholderText("bijv. 1234567 of een link")
-        fetch = QPushButton("Ophalen")
-        fetch.setToolTip("Artiest, titel, jaar en catalogusnummer ophalen bij Discogs")
-        fetch.clicked.connect(self.fetch)
-        dl = QHBoxLayout()
-        dl.setSpacing(6)
-        dl.addWidget(self.discogs, 1)
-        dl.addWidget(fetch)
-        fields = [("Artiest", self.artist, 0, 0), ("Titel", self.title, 0, 1), ("Jaar", self.year, 2, 0),
-                  ("Catalogusnummer", self.catno, 2, 1)]
-        for text, w, r, c in fields:
-            g.addWidget(label(text), r, c)
-            g.addWidget(w, r + 1, c)
-            w.textChanged.connect(self.update_folder)
-        g.addWidget(label("Discogs-release (optioneel, vult de velden)"), 4, 0, 1, 2)
-        g.addLayout(dl, 5, 0, 1, 2)
-        rl.addLayout(g)
-        self.fetch_msg = label("", "caption")
-        rl.addWidget(self.fetch_msg)
-        left.addWidget(rel)
+        head = QHBoxLayout()
+        head.addWidget(label("Cd uit je Discogs-collectie", "h2"), 1)
+        self.sync_b = QPushButton("Bijwerken", objectName="link")
+        self.sync_b.setToolTip("Je collectie opnieuw ophalen bij Discogs, bijvoorbeeld na het toevoegen van een cd")
+        self.sync_b.clicked.connect(self.sync)
+        self.folder_b = QPushButton("Map wijzigen", objectName="link")
+        self.folder_b.clicked.connect(self.link_discogs)
+        head.addWidget(self.sync_b)
+        head.addWidget(self.folder_b)
+        rl.addLayout(head)
+        self.link_box = QFrame(objectName="infobar")
+        ll = QHBoxLayout(self.link_box)
+        ll.setContentsMargins(12, 10, 12, 10)
+        ll.addWidget(label("Je scant alleen cd's die in je Discogs-collectie staan. Koppel eerst je collectie met je "
+                           "token en kies de map.", wrap=True), 1)
+        link = QPushButton("Koppelen…", objectName="primary")
+        link.clicked.connect(self.link_discogs)
+        ll.addWidget(link)
+        rl.addWidget(self.link_box)
+        self.search = QLineEdit(placeholderText="Zoek op artiest, titel, catalogusnummer of releasenummer")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.fill)
+        rl.addWidget(self.search)
+        self.results = QListWidget()
+        self.results.setMinimumHeight(100)
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.results.currentItemChanged.connect(lambda *_: self.update_folder())
+        rl.addWidget(self.results, 1)
+        self.coll_msg = label("", "caption", wrap=True)
+        rl.addWidget(self.coll_msg)
+        self.filler = QWidget()  # houdt kop en melding bovenaan zolang er geen lijst is
+        rl.addWidget(self.filler, 1)
+        left.addWidget(rel, 1)
 
         pk, pl = card()
         pl.addWidget(label("Verpakking", "h2"))
@@ -124,10 +140,9 @@ class NewProjectPage(QWidget):
         nl.addWidget(self.naps_text, 1)
         pl.addWidget(self.naps)
         left.addWidget(pk)
-        left.addStretch(1)
         lw = QWidget()
         lw.setLayout(left)
-        lw.setFixedWidth(540)
+        lw.setFixedWidth(570)
         body.addWidget(lw)
 
         right, self.right_l = card()
@@ -162,15 +177,108 @@ class NewProjectPage(QWidget):
 
     # ------------------------------------------------------------ gedrag
     def reset(self):
-        for w in (self.artist, self.title, self.year, self.catno, self.discogs):
-            w.clear()
-        self.fetch_msg.setText("")
         self.packs.buttons()[0].setChecked(True)
         self.on_pack(self.packs.buttons()[0])
         self.disc.setChecked(True)
         self.update_naps()
+        self.results.setCurrentItem(None)
+        self.search.clear()
+        self.collection_changed()
+        self.search.setFocus()
+
+    # ------------------------------------------------------------ collectie
+    def collection_changed(self):
+        """Bij het openen en na het koppelen: de bewaarde lijst tonen en zo nodig bijwerken."""
+        self.coll = discogs_api.load_cache(self.main.s)
+        self.sync_error = ""
+        self.fill()
+        if self.main.s.discogs_ready and self.coll.age_seconds > SYNC_AFTER:
+            self.sync()
+
+    def link_discogs(self):
+        if DiscogsDialog(self.main.s, self).exec():
+            self.collection_changed()
+
+    def _wanted(self) -> tuple:
+        s = self.main.s
+        return s.discogs_token, s.discogs_user, s.discogs_folder
+
+    def sync(self):
+        want = self._wanted()
+        if not self.main.s.discogs_ready or self.syncing == want:
+            return
+        self.syncing, self.sync_error = want, ""
+        self.main.net.submit("collection", f"{want[1]}/{want[2]}", lambda: discogs_api.sync(*want))
+        self.update_collection()
+
+    def on_synced(self, key: str, coll, err: str):
+        want = self._wanted()
+        if key != f"{want[1]}/{want[2]}":
+            return  # intussen is een andere map gekozen; die is al onderweg
+        self.syncing, self.sync_error = None, err
+        if coll is not None:
+            self.coll = coll
+        self.fill()
+
+    def selected(self) -> discogs_api.Item | None:
+        it = self.results.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def fill(self):
+        keep = self.selected()
+        found = self.coll.search(self.search.text())
+        self.results.blockSignals(True)
+        self.results.clear()
+        self.results.setCurrentItem(None)
+        for item in found[:MAX_ROWS]:
+            row = QListWidgetItem()
+            row.setData(Qt.UserRole, item)
+            row.setToolTip(f"{item.artist} – {item.title}\n{item.details}\nDiscogs r{item.id}")
+            row.setSizeHint(QSize(100, 50))
+            self.results.addItem(row)
+            w = QWidget()
+            wl = QVBoxLayout(w)
+            wl.setContentsMargins(10, 5, 10, 5)
+            wl.setSpacing(0)
+            for text, kind in ((f"{item.artist} – {item.title}", ""), (item.details, "caption")):
+                lb = label(text, kind)
+                lb.setTextFormat(Qt.PlainText)
+                lb.setMinimumWidth(1)  # lange titels afkappen in plaats van de lijst oprekken
+                wl.addWidget(lb)
+            self.results.setItemWidget(row, w)
+            if keep and item.id == keep.id:
+                self.results.setCurrentItem(row)
+        self.results.blockSignals(False)
+        self.found = len(found)
+        self.update_collection()
         self.update_folder()
-        self.artist.setFocus()
+
+    def update_collection(self):
+        s = self.main.s
+        ready = s.discogs_ready
+        self.link_box.setVisible(not ready)
+        self.filler.setVisible(not ready)
+        for w in (self.sync_b, self.folder_b, self.search, self.results, self.coll_msg):
+            w.setVisible(ready)
+        self.sync_b.setEnabled(self.syncing is None)
+        n = len(self.coll.items)
+        lines = []
+        if self.sync_error:
+            lines.append(self.sync_error + (" Je ziet de lijst van de vorige keer." if n else ""))
+        elif self.syncing:
+            lines.append("Collectie wordt opgehaald bij Discogs…")
+        if n or not (self.syncing or self.sync_error):
+            text = f"Map {s.discogs_folder_name}: {n} cd{'' if n == 1 else chr(39) + 's'}"
+            if self.coll.skipped:
+                text += f" ({self.coll.skipped} andere dragers niet getoond)"
+            if self.search.text().strip():
+                text += f" · {self.found} gevonden"
+            if self.found > MAX_ROWS:
+                text += f" · de eerste {MAX_ROWS} getoond, zoek om de rest te zien"
+            if self.search.text().strip() and not self.found and not self.syncing:
+                text += ". Net toegevoegd aan je collectie? Klik op Bijwerken."
+            lines.append(text)
+        self.coll_msg.setText("\n".join(lines))
 
     def pack_key(self) -> str:
         b = self.packs.checkedButton()
@@ -237,39 +345,25 @@ class NewProjectPage(QWidget):
         self.naps.style().unpolish(self.naps)
         self.naps.style().polish(self.naps)
 
-    def release(self) -> Release:
-        from cdartwork.discogs_api import parse_id
-        return Release(artist=self.artist.text().strip(), title=self.title.text().strip(),
-                       year=self.year.text().strip(), catno=self.catno.text().strip(),
-                       discogs_id=parse_id(self.discogs.text()), packaging=self.pack_key(),
-                       label=getattr(self, "_label", ""))
+    def release(self) -> Release | None:
+        item = self.selected()
+        return item.release(self.pack_key()) if item else None
 
     def update_folder(self):
-        self.folder.setText(f"Map: {Path(self.main.s.archive_root) / self.release().folder_name()}")
-        self.start.setEnabled(bool(self.artist.text().strip() and self.title.text().strip()))
-
-    def fetch(self):
-        from cdartwork.discogs_api import fetch_release
-        self.fetch_msg.setText("Ophalen bij Discogs…")
-        self.repaint()
-        try:
-            r = fetch_release(self.discogs.text())
-        except Exception as e:  # noqa: BLE001 - netwerk of ongeldig nummer: melden
-            self.fetch_msg.setText(f"Ophalen mislukt: {e}")
-            return
-        self.artist.setText(r.artist)
-        self.title.setText(r.title)
-        self.year.setText(r.year)
-        self.catno.setText(r.catno)
-        self._label = r.label
-        self.fetch_msg.setText(f"Opgehaald: {r.display} ({r.year}) · {r.label} {r.catno}".strip())
+        rel = self.release()
+        self.folder.setText(f"Map: {Path(self.main.s.archive_root) / rel.folder_name()}" if rel
+                            else "Kies een cd uit je collectie om te beginnen.")
+        self.start.setEnabled(rel is not None)
 
     def create(self):
+        rel = self.release()
+        if rel is None:
+            return
         parts = [p for p, cb in zip(self.parts, self.checks) if cb.isChecked()]
         if not parts:
             self.main.toast("Kies minstens één onderdeel om te scannen")
             return
-        self.main.create_project(self.release(), parts)
+        self.main.create_project(rel, parts)
 
 
 def kinds_menu_items() -> list[tuple[str, str]]:

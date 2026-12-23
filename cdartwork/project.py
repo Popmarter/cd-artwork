@@ -70,6 +70,7 @@ class PartState:
     size_px: list[int] = field(default_factory=list)
     size_mm: list[float] = field(default_factory=list)
     dpi: float = 600.0
+    front: list[int] = field(default_factory=list)  # uitklapvel: voorkant [x0, y0, x1, y1] in px, binnen de witte rand
     warnings: list[str] = field(default_factory=list)
     actions: list[list[str]] = field(default_factory=list)  # [naam, toelichting] per standaardactie
     override: dict | None = None

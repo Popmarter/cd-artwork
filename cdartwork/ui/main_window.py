@@ -34,6 +34,9 @@ class MainWindow(QMainWindow):
         self.worker.done.connect(self.on_job)
         self.worker.busy.connect(lambda n: self.update_status())
         self.worker.start()
+        self.net = Worker()  # eigen wachtrij, zodat Discogs nooit op de beeldverwerking wacht
+        self.net.done.connect(self.on_net)
+        self.net.start()
 
         self.stack = QStackedWidget()
         self.home = Home(self)
@@ -188,6 +191,10 @@ class MainWindow(QMainWindow):
         prj, s = self.prj, self.s
         self.worker.submit("outputs", "", lambda: (prj, pipeline.rebuild_outputs(prj, s, force)))
 
+    def on_net(self, kind: str, key: str, res, err: str):
+        if kind == "collection":
+            self.new_page.on_synced(key, res, err)
+
     def on_job(self, kind: str, pid: str, res, err: str):
         if pid:
             self._track(pid, -1)
@@ -265,5 +272,7 @@ class MainWindow(QMainWindow):
         if self.prj:
             self.prj.save()
         self.worker.stop()
+        self.net.stop()
         self.worker.wait(3000)
+        self.net.wait(3000)
         super().closeEvent(e)
