@@ -32,8 +32,10 @@ def process_part(prj: Project, part: Part, s: Settings, keep_approved: bool = Fa
     if not st.sha256:
         st.sha256 = sha256(orig)
         set_readonly(orig, True)
+    disc = part.kind == "disc"
     res = imaging.process(
-        orig, prj.archive(part), border_px=s.border_px, background=tuple(s.background),
+        orig, prj.archive(part), border_px=s.disc_border_px if disc else s.border_px,
+        background=(255, 255, 255) if disc else tuple(s.background), shape="circle" if disc else "rect",
         expected_mm=part.expected_mm, override=st.override, warn_angle=s.warn_angle,
         max_auto_angle=s.max_auto_angle, warn_size_mm=s.warn_size_mm, meta=meta_for(prj, part),
         enhance_opts=enhance_opts(s), default_quarter=s.default_quarter)
@@ -74,7 +76,7 @@ def _flac_plan(prj: Project, s: Settings) -> dict[str, tuple[Part, dict]]:
         if not name or name in plan:
             name = imaging.discogs_name(n, p.label)
             n += 1
-        plan[name] = (p, kw)
+        plan[name] = (p, _disc_kw(p, s, kw))
     return plan
 
 
@@ -90,9 +92,16 @@ def _discogs_plan(prj: Project, s: Settings) -> dict[str, tuple[Part, dict]]:
                 plan[imaging.discogs_name(n, label)] = (p, {**kw, "_half": side})
                 n += 1
         else:
-            plan[imaging.discogs_name(n, p.label)] = (p, kw)
+            plan[imaging.discogs_name(n, p.label)] = (p, _disc_kw(p, s, kw))
             n += 1
     return plan
+
+
+def _disc_kw(p: Part, s: Settings, kw: dict) -> dict:
+    """Een rond uitgesneden disc houdt in elke JPEG zijn eigen witte rand (in px, na verkleinen)."""
+    if p.kind != "disc":
+        return kw
+    return {**kw, "trim": s.disc_border_px, "border": s.disc_border_px}
 
 
 def _write(prj: Project, s: Settings, folder: Path, plan: dict[str, tuple[Part, dict]], force: bool) -> list[dict]:

@@ -62,6 +62,7 @@ class Settings:
     discogs_max_bytes: int = 4_000_000
     discogs_min_width: int = 150
     discogs_split: bool = True  # spreads als losse pagina's, elk met eigen witte rand
+    disc_border_px: int = 30  # witte rand rond de rond uitgesneden disc, in alle uitvoer
     flac_long_side: int = 1400
     flac_quality: int = 90
     flac_max_bytes: int = 1_000_000

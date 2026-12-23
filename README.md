@@ -17,7 +17,9 @@ automatisch bijsnijdt en verbetert.
 1. Origineel vastleggen (alleen-lezen, SHA-256, waarschuwing als het geen 600 dpi is)
 2. Oriëntatie (kwartslag als het onderdeel dwars lag; met D draai je zelf, en de app onthoudt de richting)
 3. Rechtzetten
-4. Bijsnijden op de rand van het artwork, met controle van het formaat
+4. Bijsnijden op de rand van het artwork, met controle van het formaat. Een disc wordt rond uitgesneden precies op
+   de buitenrand, met het middengat wit, en zo gedraaid dat de tekst op het label recht staat; daarna komt hij op
+   wit met een eigen witte rand (in px, instelbaar)
 5. Ontrasteren: het drukraster dempen tegen moiré, daarna randen en tekst voorzichtig terug aanscherpen
 6. Stof en vlekjes weg (alleen losse vlekjes tot ca. 0,15 mm, niets wat aan tekst of beeld vastzit)
 7. Kleur en contrast: witbalans op het papier en zwart- en witpunt, begrensd en alleen als er wit papier in beeld is

@@ -230,7 +230,7 @@ STEPS = [
     ("Origineel vastleggen", "Bewaard zoals gescand, alleen-lezen, met controlegetal. Waarschuwt als het geen 600 dpi is."),
     ("Oriëntatie", "Kwartslag draaien als het onderdeel dwars op de glasplaat lag. Met D draai je het zelf."),
     ("Rechtzetten", "Randen zoeken en een scheve ligging rechtzetten."),
-    ("Bijsnijden", "Op de rand van het artwork; het formaat wordt vergeleken met het onderdeel."),
+    ("Bijsnijden", "Op de rand van het artwork; een disc wordt rond uitgesneden, met de tekst recht."),
     ("Ontrasteren", "Het drukraster dempen zodat er geen moiré ontstaat bij verkleinen."),
     ("Stof en vlekjes", "Losse stofjes en haartjes weg; niets dat aan tekst of beeld vastzit."),
     ("Kleur en contrast", "Witbalans op het papier, zwart- en witpunt; geen extra verzadiging."),
@@ -322,6 +322,9 @@ class PipelinePage(QScrollArea):
         form.addRow("Discogs", _row(label("lange zijde"), self.disc_side, label("kwaliteit"), self.disc_q))
         self.border = QSpinBox(minimum=0, maximum=30, suffix=" px")
         form.addRow("Witte rand", self.border)
+        self.disc_border = QSpinBox(minimum=0, maximum=200, suffix=" px")
+        self.disc_border.setToolTip("Witte rand om de rond uitgesneden disc, in het archief en in elke JPEG")
+        form.addRow("Witte rand rond de disc", self.disc_border)
         fl.addLayout(form)
         save = QPushButton("Opslaan", objectName="primary")
         save.clicked.connect(self.save)
@@ -342,6 +345,7 @@ class PipelinePage(QScrollArea):
         self.disc_side.setValue(s.discogs_long_side)
         self.disc_q.setValue(s.discogs_quality)
         self.border.setValue(s.border_px)
+        self.disc_border.setValue(s.disc_border_px)
         if not Path(s.naps2_console).is_file():
             self.naps_status.setText("NAPS2 is niet gevonden. Installeer NAPS2 (naps2.com) of kies het pad.")
         elif not naps2.profile_exists(s.naps2_profile):
@@ -378,9 +382,10 @@ class PipelinePage(QScrollArea):
 
     def save(self):
         s = self.main.s
-        changed_output = (s.flac_long_side, s.flac_quality, s.discogs_long_side, s.discogs_quality, s.border_px) != (
+        changed_output = (s.flac_long_side, s.flac_quality, s.discogs_long_side, s.discogs_quality, s.border_px,
+                          s.disc_border_px) != (
             self.flac_side.value(), self.flac_q.value(), self.disc_side.value(), self.disc_q.value(),
-            self.border.value())
+            self.border.value(), self.disc_border.value())
         changed_actions = (s.descreen, s.dust, s.color) != (self.c_descreen.isChecked(), self.c_dust.isChecked(),
                                                              self.c_color.isChecked())
         s.archive_root = self.root.text().strip() or s.archive_root
@@ -390,6 +395,7 @@ class PipelinePage(QScrollArea):
         s.flac_long_side, s.flac_quality = self.flac_side.value(), self.flac_q.value()
         s.discogs_long_side, s.discogs_quality = self.disc_side.value(), self.disc_q.value()
         s.border_px = self.border.value()
+        s.disc_border_px = self.disc_border.value()
         s.save()
         self.refresh()
         msg = "Instellingen opgeslagen"

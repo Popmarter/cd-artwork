@@ -308,3 +308,47 @@ def test_outputs_flac_and_discogs(tmp_path):
     pipeline.process_part(prj, prj.parts[0], s, keep_approved=True)
     assert prj.state(prj.parts[0]).status == "ok"
     assert len(out["flac"]) == 4
+
+
+def make_disc(path, angle, dpi=300):
+    """Nep-disc: lichte achtergrond, doorzichtige buitenrand, donker label met tekstregels, gedraaid."""
+    px = dpi / 25.4
+    size = int(140 * px)
+    img = np.full((size, size, 3), 238, np.uint8)
+    c = (size // 2 + 7, size // 2 - 5)
+    cv2.circle(img, c, int(60 * px), (205, 205, 205), -1, cv2.LINE_AA)
+    cv2.circle(img, c, int(58.5 * px), (30, 30, 30), -1, cv2.LINE_AA)
+    cv2.circle(img, c, int(7.5 * px), (238, 238, 238), -1, cv2.LINE_AA)
+    lab = np.zeros_like(img)
+    for i, t in enumerate(["Lighthouse Recordings", "Typography quality", "Made in Holland",
+                           "All rights reserved"]):
+        cv2.putText(lab, t, (c[0] - int(40 * px), c[1] + int((16 + 7 * i) * px)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.06 * px, (255, 255, 255), max(1, int(0.2 * px)), cv2.LINE_AA)
+    cv2.putText(lab, "Havenlicht", (c[0] - int(30 * px), c[1] - int(25 * px)), cv2.FONT_HERSHEY_SIMPLEX,
+                0.15 * px, (255, 255, 255), max(2, int(0.5 * px)), cv2.LINE_AA)
+    M = cv2.getRotationMatrix2D(c, angle, 1.0)
+    lab = cv2.warpAffine(lab, M, (size, size))
+    inside = np.zeros((size, size), np.uint8)
+    cv2.circle(inside, c, int(56 * px), 1, -1)
+    img[(lab[..., 0] > 128) & (inside > 0)] = (235, 235, 235)
+    Image.fromarray(img).save(path, dpi=(dpi, dpi))
+    return c, 60 * px
+
+
+def test_disc_cut_round_and_upright(tmp_path):
+    src = tmp_path / "disc.tif"
+    (cx, cy), r = make_disc(src, 37.0)
+    img, dpi, _ = imaging.load(src)
+    fx, fy, fr = imaging.find_disc(img, dpi)
+    assert abs(fx - cx) < 2 and abs(fy - cy) < 2 and abs(fr - r) < 2
+    res = imaging.process(src, tmp_path / "a.tif", border_px=30, shape="circle", expected_mm=(120, 120))
+    assert abs(res.angle + 37.0) < 1.5  # 37° terug: de tekst staat weer horizontaal en rechtop
+    assert abs(res.size_mm[0] - 120) < 1.0
+    out = np.asarray(Image.open(tmp_path / "a.tif").convert("RGB"))
+    assert out.shape[0] == out.shape[1]
+    assert out[0, 0].min() == 255 and out[25, out.shape[1] // 2].min() == 255  # rand en buiten de disc wit
+    assert out[36, out.shape[1] // 2].max() < 230  # direct daarna begint de disc
+    h = out.shape[0] // 2
+    assert out[h, h].min() > 250  # middengat wit
+    names = [a[0] for a in res.actions]
+    assert names[:3] == ["Rechtgezet", "Rondom uitgesneden", "Middengat"]

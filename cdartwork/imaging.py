@@ -330,6 +330,200 @@ def add_border(img: np.ndarray, px: int, color=(255, 255, 255)) -> np.ndarray:
     return cv2.copyMakeBorder(img, px, px, px, px, cv2.BORDER_CONSTANT, value=tuple(int(c) for c in color))
 
 
+# ---------------------------------------------------------------- disc: rond uitsnijden
+
+DISC_MM = 120.0
+HOLE_MM = 15.0
+
+
+def _fit_circle(pts: np.ndarray) -> tuple[float, float, float]:
+    """Kleinste-kwadraten-cirkel door punten (Kåsa)."""
+    x, y = pts[:, 0], pts[:, 1]
+    A = np.column_stack([x, y, np.ones_like(x)])
+    b = x * x + y * y
+    c, *_ = np.linalg.lstsq(A, b, rcond=None)
+    cx, cy = c[0] / 2, c[1] / 2
+    return float(cx), float(cy), float(np.sqrt(max(c[2] + cx * cx + cy * cy, 1.0)))
+
+
+def find_disc(img: np.ndarray, dpi: float) -> tuple[float, float, float]:
+    """Middelpunt en straal (px, volle resolutie) van de buitenrand van een cd. Eerst grof op een verkleinde
+    scan, daarna precies: langs 720 stralen de scherpste overgang zoeken en daar een cirkel door passen."""
+    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    h, w = gray.shape
+    r_exp = DISC_MM / 2 / 25.4 * dpi
+    f = min(1.0, 1000 / max(h, w))
+    small = cv2.resize(gray, (max(1, round(w * f)), max(1, round(h * f))), interpolation=cv2.INTER_AREA)
+    small = cv2.GaussianBlur(small, (0, 0), 1.5)
+    guess = None
+    for p2 in (40, 30, 20):
+        c = cv2.HoughCircles(small, cv2.HOUGH_GRADIENT, dp=1, minDist=max(small.shape),
+                             param1=80, param2=p2, minRadius=int(r_exp * f * 0.85), maxRadius=int(r_exp * f * 1.12))
+        if c is not None:
+            x, y, r = c[0][0]
+            guess = (x / f, y / f, r / f)
+            break
+    if guess is None:
+        bg, thr = _background(img)
+        mask = _object_mask(img, bg, close_px=max(9, round(min(h, w) / 60)), thr=thr)
+        cnts, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not cnts:
+            raise NoArtwork("Geen disc gevonden op de scan.")
+        (x, y), r = cv2.minEnclosingCircle(max(cnts, key=cv2.contourArea))
+        guess = (x, y, r)
+    cx, cy, r0 = guess
+    sm = cv2.GaussianBlur(gray, (0, 0), 1.2).astype(np.float32)
+    ang = np.linspace(0, 2 * np.pi, 720, endpoint=False)
+    # de buitenste duidelijke overgang is de echte rand: bij veel cd's zit buiten de bedrukking nog een
+    # smalle doorzichtige rand, die net iets donkerder is dan de achtergrond
+    rad = np.arange(min(r0, r_exp) * 0.92, max(r0, r_exp) * 1.06, 0.5, dtype=np.float32)
+    xs = (cx + np.outer(np.cos(ang), rad)).astype(np.float32)
+    ys = (cy + np.outer(np.sin(ang), rad)).astype(np.float32)
+    prof = cv2.remap(sm, xs, ys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    grad = np.abs(np.diff(prof, axis=1))
+    peak = (grad >= np.roll(grad, 1, axis=1)) & (grad >= np.roll(grad, -1, axis=1))
+    sig = peak & (grad > np.maximum(3.0, 0.12 * grad.max(axis=1, keepdims=True)))
+    sig &= (rad[:-1] <= r_exp * 1.035)[None, :]
+    has = sig.any(axis=1)
+    k = np.where(has, sig.shape[1] - 1 - np.argmax(sig[:, ::-1], axis=1), np.argmax(grad, axis=1))
+    rr = rad[k] + 0.25
+    ok = has
+    pts = np.column_stack([cx + rr * np.cos(ang), cy + rr * np.sin(ang)])[ok]
+    if len(pts) < 60:
+        return float(cx), float(cy), float(r0)
+    for _ in range(4):  # randen van de tray, krasjes en stof als uitschieters eruit
+        fx, fy, fr = _fit_circle(pts)
+        res = np.abs(np.hypot(pts[:, 0] - fx, pts[:, 1] - fy) - fr)
+        lim = max(1.5, 3.0 * np.median(res))
+        keep = res <= lim
+        if keep.all() or keep.sum() < 60:
+            break
+        pts = pts[keep]
+    return _fit_circle(pts)
+
+
+def _row_profile_score(mask: np.ndarray, angle: float) -> float:
+    h, w = mask.shape
+    M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    r = cv2.warpAffine(mask, M, (w, h), flags=cv2.INTER_NEAREST)
+    rows = r.sum(axis=1).astype(np.float64)
+    return float(np.var(rows))
+
+
+def disc_text_angle(disc: np.ndarray) -> tuple[float | None, str]:
+    """Hoek (graden, tegen de klok in) die de tekst op een disclabel recht zet, of None als er geen duidelijke
+    tekstrichting is. Werkt zonder tekstherkenning: de regels liggen horizontaal als de rijen van de
+    'inktkaart' het scherpst pieken; daarna bepaalt de verhouding van stokken boven en onder de regel
+    (b, d, h, l staan vaker boven de regel dan g, p, q, y eronder) of de tekst niet op zijn kop staat."""
+    n = disc.shape[0]
+    f = 800 / n if n > 800 else 1.0
+    small = cv2.resize(disc, (round(n * f), round(n * f)), interpolation=cv2.INTER_AREA) if f < 1 else disc
+    g = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+    m = g.shape[0]
+    c = (m - 1) / 2
+    yy, xx = np.mgrid[0:m, 0:m]
+    d = np.hypot(xx - c, yy - c) / (m / 2)
+    ring = (d > 0.36) & (d < 0.9)  # tussen het doorzichtige middendeel en de rand van de disc
+    loc = cv2.absdiff(g, cv2.medianBlur(g, 21))
+    mask = ((loc > 45) & ring).astype(np.uint8)
+    if mask.sum() < 0.002 * m * m:
+        return None, "geen tekst gevonden om op uit te lijnen"
+    scores = [(_row_profile_score(mask, a), a) for a in np.arange(0, 180, 2.0)]
+    best = max(scores)[1]
+    fine = [(_row_profile_score(mask, a), a) for a in np.arange(best - 2, best + 2.01, 0.25)]
+    sc, angle = max(fine)
+    base = np.median([v for v, _ in scores])
+    if sc < base * 1.6:
+        return None, "geen duidelijke tekstrichting gevonden"
+    # op zijn kop? kijk per tekstregel waar de inkt zit ten opzichte van het midden van de regel
+    M = cv2.getRotationMatrix2D((m / 2, m / 2), angle, 1.0)
+    r = cv2.warpAffine(mask, M, (m, m), flags=cv2.INTER_NEAREST)
+    rows = r.sum(axis=1).astype(np.float64)
+    thr = 0.12 * rows.max()
+    vote, y = 0.0, 0
+    while y < m:
+        if rows[y] > thr:
+            a = y
+            while y < m and rows[y] > thr:
+                y += 1
+            b = y
+            if 4 <= b - a <= 60:
+                w = rows[a:b]
+                cy = float((np.arange(a, b) * w).sum() / w.sum())
+                vote += (cy - (a + b - 1) / 2) / (b - a) * w.sum()
+        y += 1
+    if vote < 0:
+        angle += 180
+    angle = (angle + 180) % 360 - 180
+    return float(angle), ""
+
+
+def cut_disc(img: np.ndarray, cx: float, cy: float, r: float, dpi: float, background=(255, 255, 255),
+             hole: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    """Vierkant rond de disc, alles buiten de buitenrand (en in het middengat) in de achtergrondkleur.
+    De rand is zacht (anti-aliased) en ligt een halve pixel binnen de gemeten rand, zodat er geen
+    randje achtergrond meekomt."""
+    r_in = r - 0.5
+    x0, y0 = int(np.floor(cx - r_in)), int(np.floor(cy - r_in))
+    size = int(np.ceil(2 * r_in)) + 2
+    H, W = img.shape[:2]
+    pad = max(0, -x0, -y0, x0 + size - W, y0 + size - H)
+    if pad:
+        img = cv2.copyMakeBorder(img, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=tuple(int(c) for c in background))
+        x0, y0 = x0 + pad, y0 + pad
+    crop = img[y0:y0 + size, x0:x0 + size].astype(np.float32)
+    lcx, lcy = cx + pad - x0, cy + pad - y0
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    dist = np.sqrt((xx - lcx) ** 2 + (yy - lcy) ** 2)
+    alpha = np.clip(r_in - dist + 0.5, 0, 1)  # 1 binnen, 0 buiten, 1 px overgang
+    if hole:
+        rh = HOLE_MM / 2 / 25.4 * dpi
+        alpha = np.minimum(alpha, np.clip(dist - rh + 0.5, 0, 1))
+    return apply_alpha(crop, alpha, background), alpha
+
+
+def apply_alpha(img: np.ndarray, alpha: np.ndarray, background=(255, 255, 255)) -> np.ndarray:
+    bg = np.array(background, np.float32)
+    a = alpha[..., None]
+    out = img.astype(np.float32) * a + bg * (1 - a)
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
+def process_disc(img: np.ndarray, dpi: float, override: dict | None, background):
+    actions, warnings = [], []
+    if override and override.get("crop"):
+        det = detect(img, dpi, (DISC_MM, DISC_MM))
+        sq, _ = straighten_and_crop(img, det, override.get("angle", 0.0), tuple(override["crop"]), background)
+        h, w = sq.shape[:2]
+        cx, cy, r = w / 2, h / 2, min(w, h) / 2
+        img = sq
+        actions.append(["Rondom uitgesneden", "binnen het handmatige kader"])
+    else:
+        cx, cy, r = find_disc(img, dpi)
+    turn = None
+    if override and override.get("angle") is not None and not override.get("crop"):
+        turn = float(override["angle"])
+    elif not (override and override.get("crop")):
+        preview, _ = cut_disc(img, cx, cy, r, dpi, background)
+        turn, why = disc_text_angle(preview)
+        if turn is None:
+            actions.append(["Rechtgezet", why])
+    if turn:
+        M = cv2.getRotationMatrix2D((cx, cy), turn, 1.0)
+        img = cv2.warpAffine(img, M, (img.shape[1], img.shape[0]), flags=cv2.INTER_CUBIC,
+                             borderMode=cv2.BORDER_CONSTANT, borderValue=tuple(int(v) for v in background))
+        actions.append(["Rechtgezet", f"{turn:+.1f}° gedraaid, de tekst op het label staat recht".replace(".", ",")])
+    out, alpha = cut_disc(img, cx, cy, r, dpi, background)
+    d_mm = 2 * r / dpi * 25.4
+    note = f"Ø {d_mm:.1f} mm, precies op de buitenrand".replace(".", ",")
+    if not (override and override.get("crop")):
+        actions.append(["Rondom uitgesneden", note])
+        if abs(d_mm - DISC_MM) > 2.0:
+            warnings.append(f"Doorsnede {d_mm:.1f} mm wijkt af van 120 mm: kader controleren")
+    actions.append(["Middengat", "wit gemaakt"])
+    return out, alpha, actions, warnings, (turn or 0.0)
+
+
 # ---------------------------------------------------------------- verbeteren
 
 def descreen(img: np.ndarray, dpi: float) -> tuple[np.ndarray, str]:
@@ -477,10 +671,12 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
             expected_mm: tuple[float, float] | None = None, override: dict | None = None,
             warn_angle: float = 5.0, max_auto_angle: float = 15.0, warn_size_mm: float = 3.0,
             meta: dict[str, str] | None = None, orient=None, enhance_opts: dict | None = None,
-            default_quarter: int = 1) -> Result:
+            default_quarter: int = 1, shape: str = "rect") -> Result:
     """orient(img) -> 1 of 3: kiest de kwartslag als het artwork dwars op de glasplaat lag (bijv. een
     opengeslagen booklet van 240 mm dat alleen in de lengte op een A4-glasplaat past)."""
     img, dpi, icc = load(original)
+    if shape == "circle":
+        return _process_circle(img, dpi, icc, archive, border_px, background, override, meta, enhance_opts)
     det = detect(img, dpi, expected_mm)
     angle = crop = None
     if override:
@@ -535,6 +731,27 @@ def process(original: Path, archive: Path, *, border_px: int = 3, background=(25
                 warnings.append(f"Formaat {mm[0]:.1f} × {mm[1]:.1f} mm wijkt af van {ew:.0f} × {eh:.0f} mm")
     return Result(angle=round(used, 2), size_px=(w, h), size_mm=mm, dpi=dpi, warnings=warnings, quarter=quarter,
                   actions=actions)
+
+
+def _process_circle(img, dpi, icc, archive, border_px, background, override, meta, enhance_opts) -> Result:
+    out, alpha, actions, warnings, turn = process_disc(img, dpi, override, background)
+    quarter = int(override["quarter"]) % 4 if override and override.get("quarter") is not None else 0
+    if quarter:
+        out = np.ascontiguousarray(np.rot90(out, quarter))
+        alpha = np.ascontiguousarray(np.rot90(alpha, quarter))
+        actions.append(["Oriëntatie", {1: "kwartslag linksom", 2: "halve slag", 3: "kwartslag rechtsom"}[quarter]])
+    if enhance_opts is not None:
+        enh, more = enhance(out, dpi, **enhance_opts)
+        out = apply_alpha(enh, alpha, background)  # verbeteren mag de witte achtergrond niet verkleuren
+        actions += more
+    if dpi < 590:
+        warnings.append(f"Gescand op {dpi:.0f} dpi in plaats van 600: NAPS2-profiel controleren en opnieuw scannen")
+    out = add_border(out, border_px, background)
+    save_tiff(out, archive, dpi, icc, meta or {})
+    h, w = out.shape[:2]
+    d = round((w - 2 * border_px) / dpi * 25.4, 1)
+    return Result(angle=round(turn, 2), size_px=(w, h), size_mm=(d, d), dpi=dpi, warnings=warnings,
+                  quarter=quarter, actions=actions)
 
 
 # ---------------------------------------------------------------- JPEG-uitvoer (FLAC-tags en Discogs)

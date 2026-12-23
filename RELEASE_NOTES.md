@@ -1,3 +1,8 @@
+**0.5.1**
+- Disc (label): wordt nu rond uitgesneden, precies op de buitenrand (inclusief de doorzichtige rand), met het
+  middengat wit, en zo gedraaid dat de tekst op het label recht staat. Daarna op wit, met een eigen witte rand
+  die je bij Standaardacties instelt ("Witte rand rond de disc", standaard 30 px).
+
 **0.5.0** — make-over: terug naar de kern
 - Nieuw ontwerp in Fluent 2-stijl (Windows 11), met vijf schermen: Projecten, Nieuw project, Scannen, Controle en
   Afronden, plus Standaardacties met de instellingen.
